@@ -11,7 +11,7 @@ data/cron/
 data/auth-epoch
 data/finalize-queue.jsonl
 .env.local
-# Rahasia yang tidak boleh ikut git: .env apa pun, kunci/PEM, kunci SSH.
+# Secrets that must never reach git: any .env, key/PEM files, SSH keys.
 .env
 .env.*
 !.env.example

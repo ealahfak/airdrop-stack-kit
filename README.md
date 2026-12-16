@@ -281,7 +281,7 @@ mainnet gate) → `valid` → **🚀 queued** (`acc`) → executed → `done` or
 ## 6. Running it
 
 ```bash
-npm start                       # tracker on :3000 (or `npm start -- -p 3112`)
+npm start -- -p 3112            # tracker on :3112 (bare `npm start` uses :3000)
 agent/.venv/bin/aa doctor       # check the agent any time
 ```
 

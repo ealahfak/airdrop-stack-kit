@@ -1,0 +1,31 @@
+version: 2
+updates:
+  # npm — the tracker (Next.js, better-sqlite3). Weekly, grouped so one PR does not flood.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # pip — the agent lives in agent/ with its own requirements.
+  - package-ecosystem: pip
+    directory: "/agent"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      pip-minor:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # GitHub Actions used by the CI workflow.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

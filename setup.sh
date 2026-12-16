@@ -155,7 +155,7 @@ PY
 say "done"
 cat <<MSG
 Run:
-  npm start                      # tracker on :3000 (or npm run dev)
+  npm start -- -p 3112           # tracker on :3112 (bare `npm start` uses :3000)
   agent/.venv/bin/aa doctor      # check the agent
 Manual follow-up:
   - fill .env.local: APP_PIN, CRON_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID

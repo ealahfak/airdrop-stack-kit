@@ -31,9 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -43,7 +43,7 @@ jobs:
       - name: typecheck (tsc)
         run: npx tsc -p tsconfig.json --noEmit
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -52,13 +52,13 @@ jobs:
       - name: agent deps (for the unit tests)
         run: pip install -q -r agent/requirements.txt
 
-      - name: uji negatif gate & dana (P0)
+      - name: negative tests — gates & funds (P0)
         run: python agent/tests/test-p0-gate.py
 
-      - name: uji budget per template
+      - name: per-template budget tests
         run: python agent/tests/test-budget.py
 
-      - name: uji negatif P1 (vault/SSRF/proof/gitignore)
+      - name: negative tests — P1 (vault/SSRF/proof/gitignore)
         run: python agent/tests/test-p1-20261216.py
 
       - name: shell script syntax
@@ -85,9 +85,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -108,8 +108,8 @@ jobs:
             sleep 1
           done
           pkill -f "next start -p 3199" || true
-          [ "$ok" = "1" ] || { echo "server tidak pernah siap"; exit 1; }
-          [ -s data/airdrop.db ] || { echo "data/airdrop.db tidak terbentuk"; exit 1; }
+          [ "$ok" = "1" ] || { echo "server never became ready"; exit 1; }
+          [ -s data/airdrop.db ] || { echo "data/airdrop.db was never created"; exit 1; }
           sqlite3 data/airdrop.db ".tables" || true
 
       # The suite fakes proof screenshots through PIL (the same way the real

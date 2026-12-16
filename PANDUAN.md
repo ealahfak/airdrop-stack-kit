@@ -58,7 +58,7 @@ The link between them is the `HAT_AA_*` env vars in `.env.local` (see §2.1).
 git clone https://github.com/ealahfak/airdrop-stack-kit.git airdrop
 cd airdrop
 ./setup.sh              # npm ci → npm run build → agent/install.sh → aa init → .env.local
-./setup.sh --check      # verifikasi saja, tidak mengubah apa pun
+./setup.sh --check      # verify only, changes nothing
 ```
 
 `setup.sh` also writes `AA_WALLET_MODE=internal` to `data/aa-home/.env` when
@@ -709,7 +709,7 @@ aa daily run --identity <id>  # jalankan rutin
 aa radar scan                 # cari peluang (LLM scoring opsional)
 aa radar latest --min-score 70
 aa radar sources | add <kind> --trust 0.8 | rm <kind>
-aa autopilot plan             # apa yang akan dilakukan
+aa autopilot plan             # what it will run
 aa autopilot tick --headful   # satu putaran
 aa autopilot status
 ```
@@ -729,7 +729,7 @@ farm on its own after install. Turn it on once the install is proven working: ch
 |---|---|---|
 | `GATE OK` never appears, the script exits with no output | `agent_mode` = `standby`/`off` | set `semi` |
 | `hat-exec` exits quietly | `exec_fail_streak ≥ 3` (parked) | reset to `0`; the 2-hour TTL releases it too |
-| `wallet wrapper tidak ada` | kit without the vendor + `AA_WALLET_MODE=wm` | `AA_WALLET_MODE=internal` |
+| `wallet wrapper is missing` | kit without the vendor + `AA_WALLET_MODE=wm` | `AA_WALLET_MODE=internal` |
 | `suite butuh PIL` | `python3-pil` is missing | `apt install python3-pil` |
 | `script path resolves outside the scripts directory` | the cron script is a symlink | replace it with a real copy + `chmod 755` |
 | Turnstile keeps failing on Chromium | wrong engine | `AA_BROWSER_ENGINE=camoufox` + `.venv-cf` |
@@ -767,7 +767,7 @@ farm on its own after install. Turn it on once the install is proven working: ch
 [ ] HAT_LESSON=0 python3 scripts/test-exec-suite.py -v → 44/44 lolos
 [ ] bash scripts/audit-aa-home.sh          → aa-home OK
 [ ] bash scripts/test-aa-home-http.sh      → aa-home http OK (butuh `npm run build`)
-[ ] agent_mode sesuai niat (standby untuk diam)
+[ ] agent_mode matches intent (standby means idle)
 [ ] aa gate scope                       → mainnet (default)
 [ ] aa wallet balance --identity <id>   → RPC hidup
 [ ] satu quest --dry                    → rencana masuk akal
