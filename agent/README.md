@@ -17,7 +17,7 @@ aa autopilot tick                              # radar → warm → daily → qu
 ```
 
 > New in 4.1 — clearance stored per host and user agent, one persistent browser profile per identity,
-> encrypted session restore, quest login pre-flight, 20 contoh template quest. Full manual:
+> encrypted session restore, quest login pre-flight, 20 example quest templates. Full manual:
 > [docs/GUIDE.md](docs/GUIDE.md). New here? Read [docs/INTRO.md](docs/INTRO.md).
 
 ## Contents
@@ -151,8 +151,8 @@ State: `~/.airdrop-agent` — `policy.yaml`, `autopilot.yaml`, `.env` (0600), `d
 
 macOS or Linux, Python 3.10+ (3.12 recommended), Chromium installed by the script.
 
-Paket `agent/` ini sudah menyertai tracker di atas — cukup jalankan `../setup.sh`.
-Memasang agent sendirian (dari folder ini):
+This `agent/` package already ships with the tracker above — just run `../setup.sh`.
+Installing the agent on its own (from this folder):
 
 ```bash
 cd agent
@@ -163,10 +163,10 @@ cd agent
 aa init && aa doctor
 ```
 
-`aa init` membuat `VAULT_PASSWORD` di `.env` (0600) dan menyalin `policy.yaml` +
-`autopilot.yaml`. Tidak ada contoh quest yang dikirim: template pertama dibuat dengan
-`aa quest probe <url>` lalu `aa quest new <id> <url> --gen`. `aa doctor` harus hijau
-sebelum menyentuh wallet berisi dana. No desktop?
+`aa init` creates `VAULT_PASSWORD` in `.env` (0600) and copies `policy.yaml` +
+`autopilot.yaml`. No example quests ship with it: you build the first template with
+`aa quest probe <url>`, then `aa quest new <id> <url> --gen`. `aa doctor` has to come back green
+before you touch a wallet holding funds. No desktop?
 Set `BROWSER_HEADLESS=1` and optionally `FLARESOLVERR_URL` — see [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 
 ## Sixty-second start
@@ -212,9 +212,9 @@ steps:
   - manual: "answer the quiz if it opens"
 ```
 
-Twenty example templates ship in [`config/quests/`](config/quests/) — format + alur per situs,
-tanpa identitas/wallet (semua lewat placeholder). Semua lolos `aa quest validate` saat disusun;
-situs bisa berubah, jadi probe dulu:
+Twenty example templates ship in [`config/quests/`](config/quests/) — format and flow per site,
+with no identity or wallet data (everything goes through placeholders). All of them passed
+`aa quest validate` when they were written; sites change, so probe first:
 
 ```bash
 aa quest import config/quests/dow-points.yaml
@@ -223,7 +223,7 @@ aa quest validate dow-points
 aa quest run dow-points --identity main --dry
 ```
 
-Buat yang baru dari halaman hidup: `aa quest new <id> <url> --gen`.
+Build a new one from a live page: `aa quest new <id> <url> --gen`.
 Schema, every action, and how parking works: [docs/QUESTS.md](docs/QUESTS.md).
 
 ## Testnets and sending

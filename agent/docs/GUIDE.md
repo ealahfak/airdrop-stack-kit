@@ -284,8 +284,8 @@ Pre-flight: steps touching X, Telegram or Discord call `session.ensure` first. L
 
 ## 11. Target playbooks
 
-20 contoh template ada di `config/quests/` (format + alur per situs, tanpa data pribadi).
-Semua lolos `aa quest validate` saat disusun; halaman bisa berubah, jadi probe dulu:
+20 example templates live in `config/quests/` (format and flow per site, no personal data).
+All of them passed `aa quest validate` when they were written; pages change, so probe first:
 
 ```bash
 aa quest import config/quests/dow-points.yaml
@@ -295,7 +295,7 @@ aa quest run dow-points --identity main --dry                    # resolved step
 aa quest run dow-points --identity main                          # real run, proof to proofs/
 ```
 
-Template baru dari halaman hidup: `aa quest new <id> <url> --gen`.
+New template from a live page: `aa quest new <id> <url> --gen`.
 
 Most runs stop at a `manual` step by design: a quiz answer, a signature prompt, a deposit amount, an
 X post URL. That is the honest boundary between automation and your judgement.
@@ -345,7 +345,7 @@ quests, quest run, radar, daily, gate approve/list, browser snapshot, kill. Vaul
 switch and browser manual flows stay CLI-only because they are interactive.
 
 Host adapters: [PORTABILITY](PORTABILITY.md) — a shell shim, a tool manifest, or the MCP config
-(`aa mcp serve`). Tidak ada file router/skill yang ikut dikirim di paket ini.
+(`aa mcp serve`). This package ships no router or skill files.
 
 ## 15. Approvals, gates and kill
 

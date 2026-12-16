@@ -1,116 +1,116 @@
-# RANCANGAN — Tindak lanjut audit ulang 16 Des (P1 dana/rahasia + kelayakan publik)
+# DESIGN — Follow-up to the 16 Dec re-audit (P1 funds/secrets + public readiness)
 
-Status: **rancangan, belum dieksekusi — menunggu ACC.**
-Objek: `ealahfak/airdrop-stack-kit` @ `51b3a50`. Sumber: audit eksternal "Laporan audit ulang"
-16 Des (sandbox terpisah). Dokumen ini **memverifikasi ulang** setiap klaim ke kode di repo
-yang sama; klaim yang salah dikoreksi, bukan diikuti.
+Status: **design, not executed — waiting on ACC.**
+Object: `ealahfak/airdrop-stack-kit` @ `51b3a50`. Source: external audit "Laporan audit ulang"
+16 Dec (separate sandbox). This document **re-verifies** every claim against the code in the same
+repo; a claim that's wrong gets corrected, not followed.
 
 ---
 
-## 1. Verdict klaim (diverifikasi 16 Des di `/root/.hermes/cache/scratch/stack-clone`)
+## 1. Claim verdicts (verified 16 Dec in `/root/.hermes/cache/scratch/stack-clone`)
 
-| # | Klaim audit | Verdict | Bukti |
+| # | Audit claim | Verdict | Evidence |
 |---|---|---|---|
-| 1 | Repo sudah Public; gerbangnya pengumuman, bukan akses | **TRUE** | `gh api repos/.../airdrop-stack-kit` → `private=false` |
-| 2 | `./setup.sh` + `--check` + negatif `--check` lulus | **TRUE** | sebelumnya terverifikasi (rc=0, SIAP, 3 × ✗ saat dipaksa contoh) |
-| 3 | Server: `/api/health` 200, tanpa login 401, cookie benar 200, salah 401 | **TRUE** | diuji ulang di salinan bersih :3199 → `200/401/200/401` |
-| 4 | `test-p0-gate` 9/9, `test-budget` 8/8, 20 template, `audit-aa-home` OK, `tsc` 0 | **TRUE** | dijalankan ulang di repo ini |
-| 5 | `SECURITY.md` tidak ada | **TRUE** | `ls` → tidak ada |
-| 6 | Tanpa tag rilis / CHANGELOG | **TRUE** | `git tag` kosong, tidak ada `CHANGELOG.md` |
-| 7 | `.gitignore` belum menutup `.env` / `*.key` / `*.pem` | **TRUE** | `.gitignore` hanya punya `.env.local` |
-| 8 | `foreign_keys` mati | **TRUE** | `src/lib/db.ts:9-10` hanya `journal_mode`+`busy_timeout`; `aa/db.py` tanpa pragma |
-| 9 | `latest_proof` fallback global | **TRUE** | `scripts/hat-exec.py:607-625` (`best_any` dipakai bila tak ada prefix identity) |
-| 10 | `proof_qa` fail-open + kirim screenshot ke LLM eksternal | **TRUE** | `hat-exec.py:867-877` (`return None` bila vision tak ada), `provider_chain` mengirim gambar |
-| 11 | SSRF `check_page` | **TRUE** | `scripts/hat-validate.py:260` + `hat-exec.py:519` — tanpa validasi skema/host; URL berasal dari kartu (link channel) |
-| 12 | Token di argv `hat-poll.sh` | **TRUE** | `scripts/hat-poll.sh:5` → `curl -H "Authorization: Bearer $TOKEN"` (shell expand ⇒ terlihat di `ps`) |
-| 13 | "TTL/batas percobaan gate" | **PARTIAL** | TTL **ada** (`gates._ttl`, default 720 mnt); batas percobaan kode **tidak ada** (`gates._check_code` tanpa counter) |
-| 14 | Traversal `vault._path` | **PARTIAL** | `vault.py:80-81` tak sanitasi, tapi `put_secret/get_secret` lewat `config.slug()`; jalur tak aman yang hidup: `load_evm(key)` (`vault.py:178`) dengan label dari DB/CLI — butuh penulis label, bukan remote |
-| 15 | Dokumen internal ikut publik (path instance hidup) | **PARTIAL** | hanya **1** file ber-`/root/projects/...` (`RANCANGAN-budget-fleksibel:7`); dua file `RANCANGAN-*.md` memang memuat riwayat audit internal |
-| 16 | CI tidak menguji `setup.sh`/`agent/config`/`agent/tests`, P0/budget tak jalan, tanpa lint | **TRUE** | `.github/workflows/ci.yml:10-16`, job hanya audit + `test-exec-suite` |
-| 17 | `aa doctor` menandai identity/wallet/Telegram/browser/forge "rusak" di instalasi baru | **TRUE** | `aa/cli.py:92-134` didaftarkan tanpa `optional=True`; mekanisme `pending` sudah ada (`cli.py:151-161`) tapi hanya `captcha` memakainya |
-| 18 | `setup.sh` bilang :3000, README verifikasi :3112 | **TRUE** | `setup.sh:135`, `README.md:98-101`, `PANDUAN.md:19/72` |
-| 19 | `npm ci` gagal `node-gyp fchown EPERM` = keterbatasan sandbox | **TIDAK DIBANTAH** | jalur yang sama di host ini `rc=0`; bukan cacat repo |
-| 20 | `aa doctor` 15/25 di sandbox | **BUKAN CACAT** | di host ini 27/27; angka tergantung RPC/jaringan |
+| 1 | Repo is already Public; its gate is an announcement, not access | **TRUE** | `gh api repos/.../airdrop-stack-kit` → `private=false` |
+| 2 | `./setup.sh` + `--check` + the `--check` negative pass | **TRUE** | verified earlier (rc=0, SIAP, 3 × ✗ when forced to the example values) |
+| 3 | Server: `/api/health` 200, no login 401, correct cookie 200, wrong one 401 | **TRUE** | re-tested in a clean copy on :3199 → `200/401/200/401` |
+| 4 | `test-p0-gate` 9/9, `test-budget` 8/8, 20 templates, `audit-aa-home` OK, `tsc` 0 | **TRUE** | re-run in this repo |
+| 5 | `SECURITY.md` doesn't exist | **TRUE** | `ls` → not there |
+| 6 | No release tag / CHANGELOG | **TRUE** | `git tag` empty, no `CHANGELOG.md` |
+| 7 | `.gitignore` doesn't cover `.env` / `*.key` / `*.pem` | **TRUE** | `.gitignore` only has `.env.local` |
+| 8 | `foreign_keys` off | **TRUE** | `src/lib/db.ts:9-10` only `journal_mode`+`busy_timeout`; `aa/db.py` has no pragma |
+| 9 | `latest_proof` global fallback | **TRUE** | `scripts/hat-exec.py:607-625` (`best_any` used when there's no identity prefix) |
+| 10 | `proof_qa` fail-open + sends the screenshot to an external LLM | **TRUE** | `hat-exec.py:867-877` (`return None` when vision is absent), `provider_chain` sends images |
+| 11 | SSRF in `check_page` | **TRUE** | `scripts/hat-validate.py:260` + `hat-exec.py:519` — no scheme/host validation; the URL comes from the card (channel link) |
+| 12 | Token in argv of `hat-poll.sh` | **TRUE** | `scripts/hat-poll.sh:5` → `curl -H "Authorization: Bearer $TOKEN"` (shell expansion ⇒ visible in `ps`) |
+| 13 | "Gate TTL/attempt limit" | **PARTIAL** | the TTL **exists** (`gates._ttl`, default 720 min); an attempt limit on the code **does not** (`gates._check_code` has no counter) |
+| 14 | Traversal in `vault._path` | **PARTIAL** | `vault.py:80-81` doesn't sanitise, but `put_secret/get_secret` go through `config.slug()`; the live unsafe path is `load_evm(key)` (`vault.py:178`) with a label from the DB/CLI — needs a label writer, not remote |
+| 15 | Internal docs shipped publicly (live instance paths) | **PARTIAL** | only **1** file carries `/root/projects/...` (`RANCANGAN-budget-fleksibel:7`); the two `RANCANGAN-*.md` files do hold internal audit history |
+| 16 | CI doesn't test `setup.sh`/`agent/config`/`agent/tests`, P0/budget never run, no lint | **TRUE** | `.github/workflows/ci.yml:10-16`, the job is audit + `test-exec-suite` only |
+| 17 | `aa doctor` flags identity/wallet/Telegram/browser/forge "rusak" on a fresh install | **TRUE** | `aa/cli.py:92-134` registered without `optional=True`; the `pending` mechanism exists (`cli.py:151-161`) but only `captcha` uses it |
+| 18 | `setup.sh` says :3000, README verifies on :3112 | **TRUE** | `setup.sh:135`, `README.md:98-101`, `PANDUAN.md:19/72` |
+| 19 | `npm ci` fails with `node-gyp fchown EPERM` = sandbox limitation | **NOT REFUTED** | the same path on this host `rc=0`; not a repo defect |
+| 20 | `aa doctor` 15/25 in the sandbox | **NOT A DEFECT** | 27/27 on this host; the number depends on RPC/network |
 
-## 2. Koreksi terhadap laporan
+## 2. Corrections to the report
 
-- Klaim "dua file memuat path instance hidup" → **hanya satu**; yang benar untuk dua file adalah
-  "memuat riwayat audit internal".
-- Klaim "TTL gate" → TTL ada; yang hilang hanya batas percobaan kode.
-- Traversal vault: dampaknya **bukan** remote — butuh label yang dikendalikan operator/DB.
-  Tetap layak difix (murah), tapi bukan jalur eskalasi publik.
+- The claim "two files carry live instance paths" → **only one** does; what's true for both files
+  is "they carry internal audit history".
+- The claim "gate TTL" → the TTL exists; all that's missing is an attempt limit on the code.
+- Vault traversal: the impact is **not** remote — it needs a label the operator/DB controls.
+  Still worth fixing (cheap), but it isn't a public escalation path.
 
-## 3. Rencana fix
+## 3. Fix plan
 
-### A. Dana & rahasia (dikerjakan lebih dulu)
+### A. Funds & secrets (done first)
 
-| Item | Perubahan | Uji |
+| Item | Change | Test |
 |---|---|---|
-| A1 `.gitignore` | tambah `.env`, `.env.*` (kecuali `!.env.example`), `*.key`, `*.pem`, `*.p12`, `id_rsa*` | `git check-ignore -v .env test.key` = ter-ignore |
-| A2 `hat-poll.sh` token argv | kirim header lewat stdin: `printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" \| curl -K - …` | `ps` saat jalan tidak memuat token; endpoint tetap 200 |
-| A3 `vault._path` | tolak `name` yang memuat `/`, `\`, `..`, string kosong → `Denied`; label tetap boleh huruf/angka/`-_.` | uji: `load_evm("../../x")` → Denied; label normal tetap jalan |
-| A4 `foreign_keys` | `src/lib/db.ts` + `aa/db.py`: `PRAGMA foreign_keys=ON` saat koneksi | `PRAGMA foreign_keys` = 1; suite 44/44 + pytest live-style tidak regresi |
-| A5 `latest_proof` | bila `identity` diberikan dan tak ada PNG ber-prefix identity → **None** (jangan fallback), alasan masuk feedback | uji: PNG milik identity lain tidak dipakai sebagai bukti |
-| A6 `proof_qa` (privasi + fail-open) | (a) alasan `None` selalu dikembalikan ke kartu (tidak senyap), (b) gate consent `HAT_VISION_EXTERNAL=1` untuk mengirim gambar ke provider; default **0** = tidak kirim, verdict "vision eksternal off" | uji: env kosong → tidak ada panggilan jaringan, alasan terlihat |
-| A7 `check_page` / `_http_ok` | hanya `http/https`, tolak host loopback/privat/link-local & `file:`/`gopher:`; redirect diperiksa ulang | uji: `http://127.0.0.1`, `http://169.254.169.254`, `file:///etc/passwd` → ditolak sebelum request |
+| A1 `.gitignore` | add `.env`, `.env.*` (except `!.env.example`), `*.key`, `*.pem`, `*.p12`, `id_rsa*` | `git check-ignore -v .env test.key` = ignored |
+| A2 `hat-poll.sh` token in argv | send the header via stdin: `printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" \| curl -K - …` | `ps` while it runs holds no token; the endpoint still returns 200 |
+| A3 `vault._path` | refuse a `name` containing `/`, `\`, `..`, or an empty string → `Denied`; labels may still use letters/digits/`-_.` | test: `load_evm("../../x")` → Denied; a normal label still works |
+| A4 `foreign_keys` | `src/lib/db.ts` + `aa/db.py`: `PRAGMA foreign_keys=ON` on connect | `PRAGMA foreign_keys` = 1; suite 44/44 + live-style pytest with no regression |
+| A5 `latest_proof` | when `identity` is given and no PNG carries that identity prefix → **None** (no fallback), the reason goes into the feedback | test: a PNG belonging to another identity is not used as proof |
+| A6 `proof_qa` (privacy + fail-open) | (a) a `None` reason always goes back to the card (never silent), (b) a consent gate `HAT_VISION_EXTERNAL=1` for sending images to the provider; default **0** = no send, verdict "vision eksternal off" | test: empty env → no network call, the reason is visible |
+| A7 `check_page` / `_http_ok` | `http/https` only, refuse loopback/private/link-local hosts & `file:`/`gopher:`; redirects re-checked | test: `http://127.0.0.1`, `http://169.254.169.254`, `file:///etc/passwd` → refused before the request |
 
-### B. Kelayakan rilis publik
-- `SECURITY.md`: cara lapor, larangan mainnet/dana besar, batas tanggung jawab.
-- Pindahkan `RANCANGAN-*.md` → `docs/internal/` + catatan "dokumen historis internal".
-- Peringatan risiko di **atas** README (bukan hanya §9).
-- `CHANGELOG.md` + tag `v0.1.0-beta` (setelah A+B mendarat).
+### B. Public release readiness
+- `SECURITY.md`: how to report, the ban on mainnet/large funds, limits of liability.
+- Move `RANCANGAN-*.md` → `docs/internal/` + a note "dokumen historis internal".
+- Risk warning at the **top** of the README (not just §9).
+- `CHANGELOG.md` + tag `v0.1.0-beta` (once A+B land).
 
 ### C. CI
-- Job cepat (jalan di setiap PR): `tsc --noEmit`, `agent/tests/test-p0-gate.py`,
-  `agent/tests/test-budget.py`, negatif `setup.sh --check`.
-- `paths:` tambah `setup.sh`, `agent/config/**`, `agent/tests/**`, `SECURITY.md`.
+- Fast job (runs on every PR): `tsc --noEmit`, `agent/tests/test-p0-gate.py`,
+  `agent/tests/test-budget.py`, the `setup.sh --check` negative.
+- `paths:` add `setup.sh`, `agent/config/**`, `agent/tests/**`, `SECURITY.md`.
 
-### D. Kosmetik
-- `doctor`: tandai identity/wallets/telegram_*/browser/forge/x/discord/email/solana sebagai
-  `optional=True` (kategori "belum aktif"), sisakan fail-hard: `home_0700`, `env_0600`,
+### D. Cosmetic
+- `doctor`: mark identity/wallets/telegram_*/browser/forge/x/discord/email/solana as
+  `optional=True` (category "belum aktif"), leave these as fail-hard: `home_0700`, `env_0600`,
   `vault_password`, `kill`, `policy`, `rpc_*`.
-- Samakan port di `setup.sh`/`PANDUAN` dengan README (3000 default, 3112 contoh eksplisit).
+- Align the port in `setup.sh`/`PANDUAN` with the README (3000 default, 3112 as an explicit example).
 
-## 4. Gerbang uji
+## 4. Test gates
 
 `test-p0-gate` 9/9 · `test-budget` 8/8 · `test-exec-suite` 44/44 · `setup.sh` rc=0 ·
-`--check` SIAP + negatifnya tetap merah · `tsc` 0 · `bash -n` skrip yang disentuh ·
-`aa doctor` di instalasi baru = "belum aktif", bukan "rusak" · scan rahasia tracked+history 0.
+`--check` SIAP + its negative stays red · `tsc` 0 · `bash -n` on the touched scripts ·
+`aa doctor` on a fresh install = "belum aktif", not "rusak" · secret scan of tracked files + history = 0.
 
-## 5. Risiko
+## 5. Risks
 
-- A4 (foreign_keys ON) bisa memunculkan pelanggaran FK laten pada DB lama → jalankan
-  `PRAGMA foreign_key_check` dulu; kalau ada baris yatim, bersihkan **sebelum** mengaktifkan.
-- A5 mengubah jalur bukti: kartu yang selama ini "menumpang" screenshot identity lain akan
-  gagal → niat, tapi bisa menaikkan parkir sampai template menamai screenshot per identity.
-- A6 default off mengurangi kualitas QA otomatis sampai operator menyalakan consent.
-- A7 bisa memblokir kartu yang memakai URL lokal (dev) — dokumentasikan override
-  `HAT_ALLOW_PRIVATE_URL=1` untuk pengujian sendiri.
+- A4 (foreign_keys ON) can surface latent FK violations in an old DB → run
+  `PRAGMA foreign_key_check` first; if there are orphan rows, clean them **before** enabling it.
+- A5 changes the proof path: cards that have been "riding" on another identity's screenshot will
+  now fail → intended, but it can raise parking until templates name screenshots per identity.
+- A6 default off lowers automatic QA quality until the operator turns consent on.
+- A7 can block cards that use a local (dev) URL — document the `HAT_ALLOW_PRIVATE_URL=1` override
+  for self-testing.
 
-## 6. Sengaja di luar lingkup
+## 6. Deliberately out of scope
 
-P2 sisa, `npm audit` + Dependabot (butuh registry/CI), badge CI, CONTRIBUTING/template issue,
-dan pemisahan kategori `aa doctor` yang lebih dalam dari penandaan `optional`.
+The remaining P2, `npm audit` + Dependabot (needs a registry/CI), CI badge, CONTRIBUTING/issue
+template, and an `aa doctor` category split deeper than the `optional` marking.
 
 ---
 
-## 7. HASIL EKSEKUSI (16 Des 2026) — A + B + C
+## 7. EXECUTION RESULTS (16 Dec 2026) — A + B + C
 
-| Item | Realisasi | Bukti |
+| Item | Realisation | Evidence |
 |---|---|---|
-| A1 | `.gitignore`: `.env`, `.env.*` (+`!.env.example`), `*.key`, `*.pem`, `*.p12`, `id_rsa*` | `git check-ignore` lolos untuk 4 nama (uji P1) |
-| A2 | `hat-poll.sh` kirim token lewat stdin `curl -K -` | `ps` tidak memuat token (argv hanya URL) |
-| A3 | `vault._path` menolak `/`, `\`, `..`, kosong; `kind` ikut dicek | uji P1: 5 nama ditolak, label normal lolos |
-| A4 | `foreign_keys=ON` di `src/lib/db.ts`; pragma di `aa/db.py` (no-op) | `pragma foreign_keys=1`, `foreign_key_check=[]` |
-| A5 | `latest_proof(identity)` tanpa fallback global | uji P1: PNG identity lain → `None` |
-| A6 | `proof_qa` opt-in `HAT_VISION_EXTERNAL=1`; alasan tercatat `proof.proof_qa` | uji P1: tanpa env → `(None, "vision eksternal off…")` |
-| A7 | `hat_common.url_public()`; dipakai `check_page` + `_http_ok` | uji P1: 127.0.0.1 / 169.254.169.254 / file:// / localhost ditolak; IP publik lolos |
-| B | `SECURITY.md`, `CHANGELOG.md`, `docs/internal/` (3 RANCANGAN + README), peringatan risiko di atas README, PIN wajib diganti | berkas ada; `--check` memperingatkan selama PIN masih PIN setup (hash `APP_PIN_AUTO_SHA`) |
-| C | job CI `fast`: tsc + test-p0 + test-budget + test-p1 + `bash -n` + gate rahasia default (harus MERAH); `paths:` diperluas | workflow YAML valid, langkah dijalankan lokal satu per satu |
+| A1 | `.gitignore`: `.env`, `.env.*` (+`!.env.example`), `*.key`, `*.pem`, `*.p12`, `id_rsa*` | `git check-ignore` passes for 4 names (P1 test) |
+| A2 | `hat-poll.sh` sends the token via stdin `curl -K -` | `ps` holds no token (argv is the URL only) |
+| A3 | `vault._path` refuses `/`, `\`, `..`, empty; `kind` checked too | P1 test: 5 names refused, a normal label passes |
+| A4 | `foreign_keys=ON` in `src/lib/db.ts`; pragma in `aa/db.py` (no-op) | `pragma foreign_keys=1`, `foreign_key_check=[]` |
+| A5 | `latest_proof(identity)` with no global fallback | P1 test: another identity's PNG → `None` |
+| A6 | `proof_qa` opt-in via `HAT_VISION_EXTERNAL=1`; the reason logged under `proof.proof_qa` | P1 test: without the env → `(None, "vision eksternal off…")` |
+| A7 | `hat_common.url_public()`; used by `check_page` + `_http_ok` | P1 test: 127.0.0.1 / 169.254.169.254 / file:// / localhost refused; a public IP passes |
+| B | `SECURITY.md`, `CHANGELOG.md`, `docs/internal/` (3 RANCANGAN + README), risk warning above the README, PIN must be changed | files present; `--check` warns as long as the PIN is still the setup PIN (hash `APP_PIN_AUTO_SHA`) |
+| C | CI job `fast`: tsc + test-p0 + test-budget + test-p1 + `bash -n` + the default-secret gate (must go RED); `paths:` widened | workflow YAML valid, steps run locally one at a time |
 
-Perubahan fixture yang diperlukan: `test-exec-suite.py` menamai PNG `stub.png` (tanpa prefix
-identity) — perilaku lama yang kini ditolak A5. Fixture diubah meniru engine
-(`<identity>_stub.png`) dan cek memakai akhiran; suite kembali 44/44.
+Fixture change that was needed: `test-exec-suite.py` names its PNG `stub.png` (no identity
+prefix) — the old behaviour A5 now refuses. The fixture was changed to mimic the engine
+(`<identity>_stub.png`) and the check uses the suffix; the suite is back to 44/44.
 
-Uji: `test-p0-gate` 9/9 · `test-budget` 8/8 · `test-p1` 5/5 (venv python 3.12 + requirements,
-meniru CI) · `test-exec-suite` 44/44 · `tsc` 0 · `--check` negatif tetap merah.
+Tests: `test-p0-gate` 9/9 · `test-budget` 8/8 · `test-p1` 5/5 (venv python 3.12 + requirements,
+mimicking CI) · `test-exec-suite` 44/44 · `tsc` 0 · the `--check` negative stays red.

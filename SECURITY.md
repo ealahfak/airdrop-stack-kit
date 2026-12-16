@@ -1,44 +1,48 @@
 # SECURITY — Airdrop Stack Kit
 
-Kit ini **menjalankan browser dan menandatangani transaksi** dari wallet yang Anda buat/
-impor sendiri. Perlakuan yang benar: ini alat operator, bukan aplikasi konsumen.
+This kit **drives a browser and signs transactions** from a wallet you create or import
+yourself. Treat it as an operator tool, not a consumer app.
 
-## Aturan wajib
+## Non-negotiables
 
-1. **Mulai dari testnet.** Mainnet terkunci (`allow_mainnet: false`). Membukanya adalah
-   keputusan sadar operator, bukan default.
-2. **Wallet terpisah.** Jangan pakai seed/akun utama. Buat wallet baru untuk kit ini.
-3. **Ganti PIN tracker.** `setup.sh` membuat PIN acak; PIN itu **wajib diganti manual**
-   (`APP_PIN` di `.env.local`) sebelum tracker dipakai atau dibuka dari luar host.
-   Selama PIN masih PIN buatan setup, `./setup.sh --check` menampilkan peringatan.
-4. **Jangan ekspos port mentah.** UI/API hanya untuk localhost atau di balik reverse proxy
-   ber-TLS. `/api/cron/*` dan `/api/exec/*` memakai Bearer/cookie, `/api/health` sengaja publik.
-5. **Jaga file rahasia.** `.env.local`, `data/aa-home/.env`, `data/*.db`, `data/tg-session.enc`
-   harus `600`; `data/` `700`. Kit tidak pernah butuh `.env`/`.key`/`.pem` di git.
-6. **Anggaran.** `max_tx_native`, `max_tx_token`, `max_daily_*`, dan kill switch adalah rem
-   darurat. Jangan dinaikkan tanpa alasan, dan jangan isi wallet ini dengan dana besar.
+1. **Start on testnet.** Mainnet is locked (`allow_mainnet: false`). Opening it is a deliberate
+   operator decision, never a default.
+2. **Use a separate wallet.** Never your main seed or account. Create a wallet for this kit.
+3. **Change the tracker PIN.** `setup.sh` generates a random PIN, and that PIN **must be
+   changed manually** (`APP_PIN` in `.env.local`) before the tracker is used or exposed
+   outside the host. While the PIN is still the generated one, `./setup.sh --check` warns.
+4. **Do not expose the port raw.** The UI and API belong on localhost or behind a TLS reverse
+   proxy. `/api/cron/*` and `/api/exec/*` use Bearer/cookie auth; `/api/health` is public on
+   purpose.
+5. **Protect the secret files.** `.env.local`, `data/aa-home/.env`, `data/*.db` and
+   `data/tg-session.enc` must be `600`; `data/` must be `700`. The kit never needs `.env`,
+   `.key` or `.pem` files in git.
+6. **Respect the caps.** `max_tx_native`, `max_tx_token`, `max_daily_*` and the kill switch are
+   the emergency brake. Do not raise them without a reason, and do not fund this wallet
+   heavily.
 
-## Melaporkan celah
+## Reporting a vulnerability
 
-- **Jangan** membuka issue publik yang memuat exploit/PoC yang bisa langsung dipakai.
-- Gunakan **GitHub Security Advisory** (tab *Security* → *Report a vulnerability*) pada repo
-  ini, atau hubungi pemilik repo secara privat.
-- Sertakan: versi/commit, langkah reproduksi, dampak, dan apakah butuh akses lokal.
-- Kami akan konfirmasi penerimaan, lalu memberi tahu saat perbaikan dirilis.
+- Do **not** open a public issue containing an exploit or a PoC that can be used as-is.
+- Use **GitHub Security Advisories** (repo *Security* tab → *Report a vulnerability*), or
+  contact the repo owner privately.
+- Include: version/commit, reproduction steps, impact, and whether local access is required.
+- You get an acknowledgement, then a note when the fix ships.
 
-## Ruang lingkup
+## Scope
 
-Berlaku untuk kode di repo ini (tracker Next.js + agent `aa`). **Di luar lingkup:** situs
-pihak ketiga yang dijalankan template (bug di sana bukan bug kit ini), konfigurasi host Anda,
-dan penyalahgunaan terhadap akun orang lain.
+Covers the code in this repo (Next.js tracker + the `aa` agent). **Out of scope:** third-party
+sites that templates run against (a bug there is not a bug here), your host configuration, and
+any attempt against other people's accounts.
 
-## Batas tanggung jawab
+## Liability
 
-Perangkat lunak ini disediakan apa adanya (lihat `LICENSE`), tanpa jaminan. Anda yang memilih
-target, wallet, dan nominal. Kehilangan dana akibat target jahat, label salah, atau PIN bocor
-adalah risiko operator — kit hanya menyediakan pagar (`scam_check`, gate ACC, cap, kill switch).
+The software ships as-is (see `LICENSE`), with no warranty. You choose the target, the wallet
+and the amount. Losing funds to a hostile target, a mistyped label or a leaked PIN is the
+operator's risk — the kit only supplies the fences (`scam_check`, approval gates, caps, kill
+switch).
 
 ## Status
 
-`v0.1.0-beta` — dipakai operator berpengalaman. Backlog P1/P2 yang diketahui ada di
-`docs/internal/RANCANGAN-P0-AUDIT-20261216.md` §5 dan `docs/internal/RANCANGAN-P1-20261216.md`.
+`v0.1.0-beta` — for experienced operators. The known P1/P2 backlog lives in
+`docs/internal/RANCANGAN-P0-AUDIT-20261216.md` §5 and `docs/internal/RANCANGAN-P1-20261216.md`.

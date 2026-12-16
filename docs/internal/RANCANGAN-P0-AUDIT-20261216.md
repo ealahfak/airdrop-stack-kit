@@ -1,219 +1,220 @@
-# RANCANGAN — Perbaikan P0 hasil audit 16 Desember 2026
+# DESIGN — P0 fixes from the 16 December 2026 audit
 
-Status: **DIEKSEKUSI 16 Des 2026** — Grup 1 (agent) + Grup 2 (kit) selesai, bukti di §7.
-Objek: `ealahfak/airdrop-stack-kit` @ `ca9336f` (241 file). Sumber temuan: audit eksternal
-16 Des, yang sudah **diverifikasi ulang** ke kode (bukan diterima apa adanya). Nomor baris
-di bawah = posisi nyata di `ca9336f`.
+Status: **EXECUTED 16 Dec 2026** — Group 1 (agent) + Group 2 (kit) done, evidence in §7.
+Object: `ealahfak/airdrop-stack-kit` @ `ca9336f` (241 files). Source of the findings: an external
+audit from 16 Dec, which was **re-verified** against the code (not accepted as-is). Line numbers
+below = actual positions at `ca9336f`.
 
-Cara pakai: kerjakan grup 1 → grup 2 → uji negatif → suite 44/44 → install bersih → push.
-Jangan mencampur grup 1 dan grup 2 dalam satu langkah verifikasi: kalau suite merah, sumbernya
-harus jelas.
+How to work through it: group 1 → group 2 → negative tests → suite 44/44 → clean install → push.
+Never mix group 1 and group 2 in one verification step: if the suite goes red, the cause has
+to be obvious.
 
 ---
 
-## 0. Yang SUDAH beres (jangan diulang)
+## 0. What is ALREADY done (don't redo it)
 
-| Item | Bukti |
+| Item | Evidence |
 |---|---|
-| 20 template quest dikembalikan, bersih | `agent/config/quests/*.yaml` + README; 20/20 `aa quest validate` → `valid:true` |
-| `exec_lock` hilang di DB baru | `scripts/hat-exec.py` `INSERT OR IGNORE` sebelum klaim lock |
-| `setup.sh` mengisi kunci `HAT_*` kosong | `aa status` di salinan bersih: `aa_mode=balanced`, `wallet_mode=internal` |
-| DB default relatif → absolut | `scripts/hat-exec.py`/`scripts/hat_common.py` pakai `_REPO/data/airdrop.db` |
-| Rujukan yatim `agents/`, `AGENTS.md`, `SKILL.md` | dihapus dari `agent/README.md`, `agent/docs/GUIDE.md` |
-| Brand host di permukaan publik | `/api/health` = `airdrop-tracker`; manifest/judul/login netral |
-| Unit systemd hardcoded di `agent/aa/gates.py` | `AA_TRACKER_UNIT` (default `airdrop-tracker`) |
-| Route proof traversal | **aman** (basename + regex `.png` + prefix check) |
+| 20 quest templates restored, clean | `agent/config/quests/*.yaml` + README; 20/20 `aa quest validate` → `valid:true` |
+| `exec_lock` missing in a fresh DB | `scripts/hat-exec.py` `INSERT OR IGNORE` before claiming the lock |
+| `setup.sh` fills empty `HAT_*` keys | `aa status` in a clean copy: `aa_mode=balanced`, `wallet_mode=internal` |
+| Default DB relative → absolute | `scripts/hat-exec.py`/`scripts/hat_common.py` use `_REPO/data/airdrop.db` |
+| Orphaned references to `agents/`, `AGENTS.md`, `SKILL.md` | removed from `agent/README.md`, `agent/docs/GUIDE.md` |
+| Host brand on public surfaces | `/api/health` = `airdrop-tracker`; manifest/title/login neutral |
+| systemd unit hardcoded in `agent/aa/gates.py` | `AA_TRACKER_UNIT` (default `airdrop-tracker`) |
+| Proof route traversal | **safe** (basename + `.png` regex + prefix check) |
 
 ---
 
-## 1. Grup 1 — agent: dana & gate (P0 #1–#4)
+## 1. Group 1 — agent: funds & gates (P0 #1–#4)
 
 ### 1.1 `agent/aa/wallet/send.py` — unlimited approval
 
-- `:195` `amount = 2 ** 256 - 1` bila `amount=None`; `:127` hanya `log.info("... (allowed,
-  flagged)")`. Bertentangan dengan docstring `agent/aa/policy.py` yang menyiratkan penolakan.
-- `:26,52,69` `setApprovalForAll` didekode tapi tidak diperlakukan khusus.
-- `policy.check_value()` (policy.py:98–115) hanya cap **value native + gas**; transfer/approve
-  ERC20 (`value_wei=0`) tidak dibatasi jumlah token.
+- `:195` `amount = 2 ** 256 - 1` when `amount=None`; `:127` only `log.info("... (allowed,
+  flagged)")`. Contradicts the `agent/aa/policy.py` docstring, which implies a refusal.
+- `:26,52,69` `setApprovalForAll` is decoded but gets no special handling.
+- `policy.check_value()` (policy.py:98–115) only caps **native value + gas**; an ERC20
+  transfer/approve (`value_wei=0`) has no token-amount limit at all.
 
-Rencana:
-1. `approve(amount=None)` → **raise `Denied`** dengan pesan jelas. Bypass eksplisit:
-   `AA_ALLOW_UNLIMITED_APPROVAL=1` (per-run, dicatat sebagai event `approval`).
-2. `setApprovalForAll(approved=true)` → wajib gate (`gates.require("approval", ...)`) dan
-   default ditolak bila `AA_ALLOW_OPERATOR_APPROVAL != "1"`.
-3. Cap token: `policy.check_token_amount(chain, token, amount, wallet)` + setting baru
-   `max_tx_token` / `max_daily_token` (default: `max_tx_token = 10**decimals` derajat 0 → 1 unit
-   penuh; dokumentasikan cara menaikkan). Dihitung dari `db.spent_today(chain, wallet, token)`.
-4. `send_erc20`/`approve` memanggil cap itu sebelum tanda tangan.
+Plan:
+1. `approve(amount=None)` → **raise `Denied`** with a clear message. Explicit bypass:
+   `AA_ALLOW_UNLIMITED_APPROVAL=1` (per-run, recorded as an `approval` event).
+2. `setApprovalForAll(approved=true)` → requires a gate (`gates.require("approval", ...)`) and is
+   refused by default when `AA_ALLOW_OPERATOR_APPROVAL != "1"`.
+3. Token cap: `policy.check_token_amount(chain, token, amount, wallet)` + new settings
+   `max_tx_token` / `max_daily_token` (default: `max_tx_token = 10**decimals` at degree 0 → 1 full
+   unit; document how to raise it). Computed from `db.spent_today(chain, wallet, token)`.
+4. `send_erc20`/`approve` call that cap before signing.
 
-Uji negatif wajib:
-- `approve(amount=None)` → `Denied` (tanpa bypass).
-- `approve(amount=None)` + `AA_ALLOW_UNLIMITED_APPROVAL=1` → lolos, ada event.
-- transfer ERC20 > `max_tx_token` → `Denied`.
+Required negative tests:
+- `approve(amount=None)` → `Denied` (no bypass).
+- `approve(amount=None)` + `AA_ALLOW_UNLIMITED_APPROVAL=1` → passes, event present.
+- ERC20 transfer > `max_tx_token` → `Denied`.
 
-### 1.2 `agent/aa/browser/guards.py` — hash payload terpotong
+### 1.2 `agent/aa/browser/guards.py` — truncated payload hash
 
-- `:275` (EVM) dan `:463` (Solana) membangun payload gate dengan `data[:4000]` /
-  `base64(...)[:4000]`, lalu `gates._hash(payload)` (gates.py:21) menghash **versi terpotong**.
-  Dua tx identik di 4000 karakter pertama = approval yang sama.
+- `:275` (EVM) and `:463` (Solana) build the gate payload with `data[:4000]` /
+  `base64(...)[:4000]`, then `gates._hash(payload)` (gates.py:21) hashes the **truncated copy**.
+  Two txs that match in their first 4000 characters = the same approval.
 
-Rencana:
-1. Buang `[:4000]` dari payload yang di-hash. Payload penuh; yang dipotong hanya pada
-   **ringkasan** (`summary`/`gates.create` teks) supaya pesan Telegram tetap pendek.
-2. Tambah field `data_len` + `data_sha256` di payload untuk jejak, dan tampilkan di ringkasan.
+Plan:
+1. Drop `[:4000]` from the payload being hashed. Full payload; truncation stays only in the
+   **summary** (`summary`/`gates.create` text) so the Telegram message doesn't grow.
+2. Add `data_len` + `data_sha256` fields to the payload for tracing, and show them in the summary.
 
-Uji negatif wajib:
-- dua payload dengan `data` identik 4000 char pertama, beda sesudahnya → `_hash` berbeda,
-  gate pertama tidak meng-approve yang kedua.
+Required negative tests:
+- two payloads whose `data` matches in the first 4000 chars and differs after → `_hash` differs,
+  the first gate does not approve the second.
 
-### 1.3 `agent/aa/browser/guards.py` — `eth_sendTransaction` tanpa origin/connect/scam
+### 1.3 `agent/aa/browser/guards.py` — `eth_sendTransaction` with no origin/connect/scam check
 
-- `:261–287`: cabang ini **tidak** memanggil `self._guard(origin)` maupun
-  `_needs_connect_gate`, padahal `personal_sign` (:124) dan typed-data (:239) memanggil.
-- `:277-278` `policy.needs_gate("tx", ..., contract_ok=True)` hardcode → testnet tx di balanced
-  otomatis tanpa gate (policy.py:284–290).
+- `:261–287`: this branch does **not** call `self._guard(origin)` or
+  `_needs_connect_gate`, while `personal_sign` (:124) and typed-data (:239) do.
+- `:277-278` `policy.needs_gate("tx", ..., contract_ok=True)` hardcoded → a testnet tx in balanced
+  is automatic, no gate (policy.py:284–290).
 
-Rencana:
-1. Panggil `v = self._guard(origin)` + `_needs_connect_gate(origin, v)` di awal cabang.
-2. `contract_ok` = hasil nyata: `policy.allowlisted_contract(chain, to)` (testnet + kontrak
-   allowlist = auto; selain itu gate).
-3. `_log(kind="tx", origin=origin)` supaya ada jejak per origin.
+Plan:
+1. Call `v = self._guard(origin)` + `_needs_connect_gate(origin, v)` at the top of the branch.
+2. `contract_ok` = the real result: `policy.allowlisted_contract(chain, to)` (testnet + allowlisted
+   contract = auto; anything else gates).
+3. `_log(kind="tx", origin=origin)` so there's a per-origin trace.
 
-Uji negatif wajib:
-- origin drainer (`scam_check=bad`) + `eth_sendTransaction` → `Denied`.
-- tx testnet ke kontrak **tidak** di allowlist → `Gate` (bukan auto).
-- tx testnet ke kontrak allowlist → auto (jalan seperti sekarang) + `_log` mencatat origin.
+Required negative tests:
+- drainer origin (`scam_check=bad`) + `eth_sendTransaction` → `Denied`.
+- testnet tx to a contract **not** on the allowlist → `Gate` (not auto).
+- testnet tx to an allowlisted contract → auto (as it works today) + `_log` records the origin.
 
-### 1.4 `agent/aa/policy.py` — `needs_gate` & gate `mati`
+### 1.4 `agent/aa/policy.py` — `needs_gate` & the `mati` gate-off
 
-- `:264-265` `if sc == "mati": return False, []` dievaluasi sebelum cabang mainnet, padahal
-  docstring `:251-258` menyatakan "mainnet SELALU gate, tanpa jalur bypass".
-- `AA_GATE_OFF_ENABLE` dibaca dari env proses pemanggil (tanpa jejak).
+- `:264-265` `if sc == "mati": return False, []` is evaluated before the mainnet branch, while the
+  docstring `:251-258` states "mainnet SELALU gate, tanpa jalur bypass".
+- `AA_GATE_OFF_ENABLE` is read from the calling process env (no trace).
 
-Rencana:
-1. Pindahkan evaluasi mainnet/deploy-mainnet/risky-permit **sebelum** `sc == "mati"`.
-   `mati` hanya menghapus gate untuk aksi **non-mainnet**.
-2. `AA_GATE_OFF_ENABLE` tetap syarat, tapi setiap kali `mati` dipakai untuk aksi yang butuh gate
-   → tulis event `gate_scope` ke DB (jejak audit) dan kirim notice sekali per hari.
-3. Perbarui docstring `agent/aa/policy.py` supaya cocok dengan perilaku.
+Plan:
+1. Move the mainnet/deploy-mainnet/risky-permit evaluation **before** `sc == "mati"`.
+   `mati` only removes the gate for **non-mainnet** actions.
+2. `AA_GATE_OFF_ENABLE` stays a requirement, but every time `mati` is used on an action that needs
+   a gate → write a `gate_scope` event to the DB (audit trail) and send a notice once a day.
+3. Update the `agent/aa/policy.py` docstring so it matches the behaviour.
 
-Uji negatif wajib:
-- `AA_GATE_SCOPE=mati` + `tx mainnet` → **tetap** `True`.
+Required negative tests:
+- `AA_GATE_SCOPE=mati` + `tx mainnet` → **still** `True`.
 - `AA_GATE_SCOPE=mati` + `tx testnet` → `False`.
-- `AA_GATE_SCOPE=mati` tanpa `AA_GATE_OFF_ENABLE=1` → tetap gate (mati tidak aktif).
+- `AA_GATE_SCOPE=mati` without `AA_GATE_OFF_ENABLE=1` → still gates (mati not active).
 
 ---
 
-## 2. Grup 2 — kit: instalasi (P0 #5–#11)
+## 2. Group 2 — kit: installation (P0 #5–#11)
 
-### 2.1 `setup.sh` + `.env.example` — rahasia default
-`.env.example:2-3` `APP_PIN=123456`, `CRON_TOKEN=change-me-...`; `setup.sh:70` menyalin apa
-adanya; `--check` tidak menolak.
-- Setup **membuat** `APP_PIN` (6 digit) dan `CRON_TOKEN` (`openssl rand -hex 32`) saat menyalin.
-- `--check` **gagal** bila nilainya masih contoh, atau permission `.env.local`/`data/airdrop.db`
-  bukan `600`.
-- `chmod 600` `.env.local`, `data/airdrop.db`, `data/aa-home/.env` (dan `data/` 700).
+### 2.1 `setup.sh` + `.env.example` — default secrets
+`.env.example:2-3` `APP_PIN=123456`, `CRON_TOKEN=change-me-...`; `setup.sh:70` copies them as-is;
+`--check` doesn't refuse them.
+- Setup **generates** `APP_PIN` (6 digits) and `CRON_TOKEN` (`openssl rand -hex 32`) while copying.
+- `--check` **fails** when the values are still the examples, or when the permissions on
+  `.env.local`/`data/airdrop.db` aren't `600`.
+- `chmod 600` on `.env.local`, `data/airdrop.db`, `data/aa-home/.env` (and `data/` = 700).
 
-### 2.2 `scripts/hat-exec.py:526` — `AA_WALLET_MODE` dipaksa `wm`
-Setup menulis `AA_WALLET_MODE=internal`, tapi hat-exec `env.setdefault(..., "wm")` dan env proses
-menang → jalur wallet kit fail-closed.
-- Baca nilai dari `AA_HOME/.env` (`AA_WALLET_MODE` / `AIRDROP_HOME`), hormati `os.environ` bila
-  sudah diisi; **jangan** set default `wm`. Bila kosong di keduanya → `internal` (kit tanpa
+### 2.2 `scripts/hat-exec.py:526` — `AA_WALLET_MODE` forced to `wm`
+Setup writes `AA_WALLET_MODE=internal`, but hat-exec does `env.setdefault(..., "wm")` and the process
+env wins → the kit wallet path fails closed.
+- Read the value from `AA_HOME/.env` (`AA_WALLET_MODE` / `AIRDROP_HOME`), respect `os.environ` when
+  it's already set; do **not** default to `wm`. Empty in both → `internal` (kit without a
   wrapper).
 
-### 2.3 `scripts/hat-validate.py:37` — quest dir home lama
-`QUEST_DIR` default `HOME/.airdrop-agent/quests`, mengabaikan `HAT_AA_HOME`.
-- `HAT_QUEST_DIR` → `HAT_AA_HOME/quests` → `HOME/.airdrop-agent/quests` (berurutan).
-- `scripts/audit-aa-home.sh` dinaikkan: bukan grep, tapi jalankan python yang benar-benar
-  me-resolve nilai efektif dan bandingkan dengan `HAT_AA_HOME` (gagal bila beda).
+### 2.3 `scripts/hat-validate.py:37` — quest dir points at the old home
+`QUEST_DIR` defaults to `HOME/.airdrop-agent/quests` and ignores `HAT_AA_HOME`.
+- `HAT_QUEST_DIR` → `HAT_AA_HOME/quests` → `HOME/.airdrop-agent/quests` (in that order).
+- `scripts/audit-aa-home.sh` upgraded: not a grep, but running Python that actually
+  resolves the effective value and compares it with `HAT_AA_HOME` (fails on a mismatch).
 
-### 2.4 `src/lib/bot.ts` — bot menunjuk agent salah
-`:54-55` `AA_BIN`/`AA_CWD` default `aa` / `./vendor/airdrop-agent`; `:62` tanpa `AIRDROP_HOME`.
-`:171` spawn `./scripts/hat-exec-gated.sh` dengan `cwd: "./scripts"` → path dobel.
-- Pakai `HAT_AA_BIN` / `HAT_AA_CWD`, set `AIRDROP_HOME=HAT_AA_HOME` di env child.
+### 2.4 `src/lib/bot.ts` — bot points at the wrong agent
+`:54-55` `AA_BIN`/`AA_CWD` default to `aa` / `./vendor/airdrop-agent`; `:62` no `AIRDROP_HOME`.
+`:171` spawns `./scripts/hat-exec-gated.sh` with `cwd: "./scripts"` → double path.
+- Use `HAT_AA_BIN` / `HAT_AA_CWD`, set `AIRDROP_HOME=HAT_AA_HOME` in the child env.
 - `triggerHatExec()`: `path.join(repoRoot, "scripts", "hat-exec-gated.sh")`, `cwd: repoRoot`.
-- Bila env kosong: balas pesan jujur ("agent belum dikonfigurasi"), bukan spawn yang gagal
-  diam-diam.
+- Empty env: reply with an honest message ("agent belum dikonfigurasi"), not a spawn that fails
+  silently.
 
-### 2.5 `src/lib/tgUser.ts` + setup — sesi userbot plaintext
-`:17,37` sesi Telethon disimpan di tabel `settings` (`tg_user_session`) apa adanya.
-- Pindah ke `data/tg-session.enc` (0600) terenkripsi AES-256-GCM dengan kunci turunan
-  `sha256(CRON_TOKEN)` (tidak ada secret baru yang harus disimpan).
-- Migrasi: bila baris lama ada → pindahkan lalu hapus barisnya.
-- Setup/`--check`: `chmod 600` file itu (dan DB), `data/` 700.
+### 2.5 `src/lib/tgUser.ts` + setup — userbot session in plaintext
+`:17,37` the Telethon session is stored in the `settings` table (`tg_user_session`) as-is.
+- Move it to `data/tg-session.enc` (0600), AES-256-GCM encrypted with a key derived from
+  `sha256(CRON_TOKEN)` (no new secret to keep).
+- Migration: when the old row exists → move it, then delete the row.
+- Setup/`--check`: `chmod 600` that file (and the DB), `data/` = 700.
 
 ### 2.6 `agent/templates/systemd/airdrop-agent.service:9`
 `Environment=AIRDROP_HOME=__HOME__/.airdrop-agent` → `data/aa-home`.
-- Placeholder `__AA_HOME__`, diisi `install.sh --service` (atau dokumentasi manual di README).
+- Placeholder `__AA_HOME__`, filled by `install.sh --service` (or documented by hand in the README).
 
 ### 2.7 `agent/config/autopilot.yaml:2`
-`enabled: true` + semua modul aktif → kit bisa jalan sendiri tanpa operator memilih.
-- `enabled: false`; modul tetap seperti sekarang (dokumentasi cara menyalakan di README §5 +
-  PANDUAN §14). Tracker standby, autopilot pun standby.
+`enabled: true` + every module active → the kit can run on its own without the operator choosing.
+- `enabled: false`; modules stay as they are (how to switch them on is in README §5 +
+  PANDUAN §14). Tracker on standby, so autopilot on standby too.
 
 ---
 
-## 3. Urutan eksekusi & gerbang
+## 3. Execution order & gates
 
-1. Grup 1 (agent) → uji negatif 1.1–1.4 → `HAT_LESSON=0 python3 scripts/test-exec-suite.py`
+1. Group 1 (agent) → negative tests 1.1–1.4 → `HAT_LESSON=0 python3 scripts/test-exec-suite.py`
    (44/44).
-2. Grup 2 (kit) → `./setup.sh` di salinan bersih → `--check` (termasuk penolakan secret
-   default) → `aa doctor` → suite 44/44.
-3. Audit balik: `git grep` pola rahasia (scan identitas/token/path) + cek dokumen (link, angka,
-   env) → CI manual di GitHub.
-4. Baru push (satu commit bersih, force ke `main`).
+2. Group 2 (kit) → `./setup.sh` in a clean copy → `--check` (including the refusal of default
+   secrets) → `aa doctor` → suite 44/44.
+3. Audit back: `git grep` for secret patterns (identity/token/path scan) + doc check (links,
+   numbers, env) → manual CI on GitHub.
+4. Only then push (one clean commit, force to `main`).
 
-Gerbang berhenti: suite merah, uji negatif tidak menolak, atau `--check` menerima secret
-default → **tidak** di-push.
+Stop gates: red suite, a negative test that doesn't refuse, or `--check` accepting the default
+secrets → **not** pushed.
 
 ## 4. Definition of done
 
-- 44/44 suite hijau di salinan bersih hasil `./setup.sh`.
-- 3 uji negatif P0 #1–#4 lulus (menolak/menggate sesuai rencana).
-- `./setup.sh --check` merah kalau `APP_PIN`/`CRON_TOKEN` masih contoh.
-- Install dari clone publik: `aa_status` balanced/internal, wallet jalan tanpa `wm`.
-- Scan personal: nol hit; dokumen konsisten (tanpa angka host).
-- CI GitHub hijau pada commit yang dipublikasikan.
+- 44/44 suite green in the clean copy produced by `./setup.sh`.
+- 3 negative tests for P0 #1–#4 pass (refuse/gate as planned).
+- `./setup.sh --check` red when `APP_PIN`/`CRON_TOKEN` are still the examples.
+- Install from the public clone: `aa_status` balanced/internal, wallet runs without `wm`.
+- Personal scan: zero hits; docs consistent (no host numbers).
+- GitHub CI green on the published commit.
 
-## 5. Sengaja TIDAK dikerjakan sekarang (backlog)
+## 5. Deliberately NOT done now (backlog)
 
-P1 yang sudah **terverifikasi** (12): TTL/limit gate, `vault._path` traversal, `aa/mode`
-UPDATE tanpa INSERT, `scripts/hat-poll.sh` port 3112 + token di argv, `src/lib/workspace.ts`
-`templates/_template` hilang, `.gitignore` belum menutup `.env`/`*.key`/`*.pem`, `install.sh
---full` no-op, `foreign_keys` mati, `latest_proof` fallback global, `proof_qa` fail-open,
-`eth_abi` tak dideklarasikan, `check_page`/`_http_ok` SSRF.
-Sisanya (26 item P1 + seluruh P2) belum diverifikasi — masuk backlog dengan status "belum
-diverifikasi", bukan "benar".
+The **verified** P1 items (12): gate TTL/attempt limit, `vault._path` traversal, `aa/mode`
+UPDATE without INSERT, `scripts/hat-poll.sh` port 3112 + token in argv, `src/lib/workspace.ts`
+`templates/_template` missing, `.gitignore` doesn't cover `.env`/`*.key`/`*.pem`, `install.sh
+--full` no-op, `foreign_keys` off, `latest_proof` global fallback, `proof_qa` fail-open,
+`eth_abi` not declared, `check_page`/`_http_ok` SSRF.
+The rest (26 P1 items + all of P2) is unverified — it goes to the backlog with status "belum
+diverifikasi", not "benar".
 
-## 6. Risiko
+## 6. Risks
 
-- Perubahan gate (#1.3, #1.4) membuat beberapa alur yang dulu otomatis kini berhenti di gate —
-  itu **niat**, tapi perlu dicatat di README/PANDUAN sebagai perubahan perilaku.
-- Cap token default konservatif bisa memblokir approve besar (mis. DEX router). Dokumentasikan
-  cara menaikkan per chain.
-- Migrasi sesi userbot (#2.5) menghapus baris lama: bila gagal di tengah, sesi harus login ulang.
+- The gate changes (#1.3, #1.4) make some flows that used to run automatically stop at a gate —
+  that's **intended**, but it must be noted in README/PANDUAN as a behaviour change.
+- A conservative default token cap can block a large approve (a DEX router, say). Document how to
+  raise it per chain.
+- The userbot session migration (#2.5) deletes the old row: a failure halfway through means the
+  session has to log in again.
 
 ---
 
-## 7. HASIL EKSEKUSI (16 Des 2026)
+## 7. EXECUTION RESULTS (16 Dec 2026)
 
-| Item | Perubahan | Bukti |
+| Item | Change | Evidence |
 |---|---|---|
-| 1.1 | `agent/aa/wallet/send.py`: `_precheck()` — approve max uint256 ditolak (`AA_ALLOW_UNLIMITED_APPROVAL=1` = bypass + event `approval`); `setApprovalForAll(true)` wajib `AA_ALLOW_OPERATOR_APPROVAL=1` + gate; `policy.check_token_amount()` baru (`max_tx_token`/`max_daily_token`, default 1/10 unit) dipanggil sebelum RPC | uji negatif 1.1 (3 kasus) lulus |
-| 1.2 | `gates.with_data()`: calldata UTUH + `data_len`/`data_sha256`; `[:4000]` dihapus dari payload EVM & Solana | dua payload beda ekor → `_hash` beda |
-| 1.3 | `guards.py` `eth_sendTransaction`: `_guard(origin)` + `_needs_connect_gate` + `contract_ok` nyata + `_log(kind="tx")` | uji negatif 1.3 (drainer / gate / allowlist) lulus |
-| 1.4 | `policy.needs_gate`: mainnet dievaluasi sebelum scope `mati`; `_note_gate_off()` tulis event `gate_scope` + notice 1×/hari; docstring disesuaikan | uji negatif 1.4 lulus |
-| 2.1 | `setup.sh` mengacak `APP_PIN`/`CRON_TOKEN` saat menyalin `.env.example`; `--check` menolak nilai contoh + permission ≠600 (`.env.local`, `data/airdrop.db`, `data/aa-home/.env`, `data/`=700) | `--check` SIAP; dipaksa contoh+644 → 3 baris `✗` + BELUM SIAP |
-| 2.2 | `hat-exec.py` baca `AA_WALLET_MODE` dari env → `AA_HOME/.env` → default `internal` | stub aa: `internal` dari file; `AA_WALLET_MODE=wm` di env menang |
-| 2.3 | `hat-validate.py` `_quest_dir()` + flag `--quest-dir`; `audit-aa-home.sh` uji perilaku (bukan grep) + larangan `setdefault("AA_WALLET_MODE")` | `audit-aa-home.sh` → `aa-home OK` |
-| 2.4 | `bot.ts`: `HAT_AA_BIN`/`HAT_AA_CWD`/`HAT_AA_HOME`, env child `AIRDROP_HOME`, pesan jujur kalau kosong; `triggerHatExec()` path absolut + cwd repo | `tsc -p tsconfig.json --noEmit` = 0 error |
-| 2.5 | `tgUser.ts`: sesi di `data/tg-session.enc` (AES-256-GCM, kunci sha256(CRON_TOKEN), 0600) + migrasi baris lama; `.gitignore` menutup file itu | roundtrip nyata: file 44 B mode 600, decrypt cocok, plaintext tidak ada |
-| 2.6 | template systemd/launchd `__AA_HOME__`; `install.sh` mengisi dari `AIRDROP_HOME` | sed probe: `Environment=AIRDROP_HOME=/opt/aa-home-probe` |
-| 2.7 | `agent/config/autopilot.yaml`: `enabled: false`; README §4.2/§9 + PANDUAN §9.3/§14 diperbarui | `aa doctor` 27/27 OK |
+| 1.1 | `agent/aa/wallet/send.py`: `_precheck()` — max uint256 approve refused (`AA_ALLOW_UNLIMITED_APPROVAL=1` = bypass + `approval` event); `setApprovalForAll(true)` requires `AA_ALLOW_OPERATOR_APPROVAL=1` + gate; new `policy.check_token_amount()` (`max_tx_token`/`max_daily_token`, default 1/10 unit) called before the RPC | negative test 1.1 (3 cases) passes |
+| 1.2 | `gates.with_data()`: calldata INTACT + `data_len`/`data_sha256`; `[:4000]` removed from the EVM & Solana payloads | two payloads with different tails → different `_hash` |
+| 1.3 | `guards.py` `eth_sendTransaction`: `_guard(origin)` + `_needs_connect_gate` + a real `contract_ok` + `_log(kind="tx")` | negative test 1.3 (drainer / gate / allowlist) passes |
+| 1.4 | `policy.needs_gate`: mainnet evaluated before the `mati` scope; `_note_gate_off()` writes a `gate_scope` event + notice 1×/day; docstring updated | negative test 1.4 passes |
+| 2.1 | `setup.sh` randomises `APP_PIN`/`CRON_TOKEN` while copying `.env.example`; `--check` refuses example values + permissions ≠600 (`.env.local`, `data/airdrop.db`, `data/aa-home/.env`, `data/`=700) | `--check` SIAP; forced to example+644 → 3 `✗` lines + BELUM SIAP |
+| 2.2 | `hat-exec.py` reads `AA_WALLET_MODE` from env → `AA_HOME/.env` → default `internal` | stub aa: `internal` from the file; `AA_WALLET_MODE=wm` in env wins |
+| 2.3 | `hat-validate.py` `_quest_dir()` + `--quest-dir` flag; `audit-aa-home.sh` tests behaviour (not grep) + bans `setdefault("AA_WALLET_MODE")` | `audit-aa-home.sh` → `aa-home OK` |
+| 2.4 | `bot.ts`: `HAT_AA_BIN`/`HAT_AA_CWD`/`HAT_AA_HOME`, child env `AIRDROP_HOME`, honest message when empty; `triggerHatExec()` absolute path + repo cwd | `tsc -p tsconfig.json --noEmit` = 0 errors |
+| 2.5 | `tgUser.ts`: session in `data/tg-session.enc` (AES-256-GCM, key sha256(CRON_TOKEN), 0600) + migration of the old row; `.gitignore` covers that file | real roundtrip: 44 B file mode 600, decrypt matches, no plaintext anywhere |
+| 2.6 | systemd/launchd template `__AA_HOME__`; `install.sh` fills it from `AIRDROP_HOME` | sed probe: `Environment=AIRDROP_HOME=/opt/aa-home-probe` |
+| 2.7 | `agent/config/autopilot.yaml`: `enabled: false`; README §4.2/§9 + PANDUAN §9.3/§14 updated | `aa doctor` 27/27 OK |
 
-Verifikasi: `agent/tests/test-p0-gate.py` 9/9 · `test-exec-suite.py` 44/44 (klon kerja DAN salinan
-bersih hasil `setup.sh`) · `./setup.sh` rc=0 · `./setup.sh --check` SIAP · `tsc --noEmit` 0 error ·
-`bash -n` 3 skrip OK. Belum di-push (menunggu ACC operator).
+Verification: `agent/tests/test-p0-gate.py` 9/9 · `test-exec-suite.py` 44/44 (working clone AND the
+clean copy from `setup.sh`) · `./setup.sh` rc=0 · `./setup.sh --check` SIAP · `tsc --noEmit` 0 errors ·
+`bash -n` on 3 scripts OK. Not pushed yet (waiting on operator ACC).
 
-**Status 16 Des:** push kit + porting #1/#4 ke instance hidup **TERTUNDA** atas perintah operator;
-lanjutan arah kerja ada di `RANCANGAN-budget-fleksibel-20261216.md`.
+**Status 16 Dec:** pushing the kit + porting #1/#4 to the live instance is **ON HOLD** by operator
+order; where the work goes next is in `RANCANGAN-budget-fleksibel-20261216.md`.
