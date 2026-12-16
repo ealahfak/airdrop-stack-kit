@@ -136,8 +136,8 @@ Grouped; everything is optional except the first three.
 
 | Variable | Purpose |
 |---|---|
-| `CAPTCHA_PROVIDER` | `boterdrop` \| `cfsolve` \| `2captcha` \| `capsolver` |
-| `CAPTCHA_API_KEY` | provider key |
+| `CAPTCHA_PROVIDER` | `boterdrop` \| `cfsolve` \| `2captcha` \| `anticaptcha` \| `sctg` (boterdrop/cfsolve are local solvers and need no key) |
+| `CAPTCHA_API_KEY` | provider key (only the paid solvers need one) |
 | `CAPTCHA_BASE_URL` / `CAPTCHA_BASE_2CAP` | override the solver endpoint |
 | `CFSOLVE_URL` | request-based Turnstile solver (:8001) |
 | `CAPTCHA_ALLOW_HCAPTCHA` | allow hCaptcha (default: refuse when the solver can't handle images) |
