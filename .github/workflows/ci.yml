@@ -10,12 +10,74 @@ on:
     paths:
       - "scripts/**"
       - "src/lib/db.ts"
+      - "src/lib/tgUser.ts"
+      - "src/lib/bot.ts"
+      - "src/lib/evidence.ts"
       - "agent/aa/**"
+      - "agent/config/**"
+      - "agent/tests/**"
+      - "agent/templates/**"
+      - "setup.sh"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/ci.yml"
+      - "SECURITY.md"
+      - "docs/**"
 
 jobs:
+  # Uji cepat (≤3 menit): jalan untuk SETIAP path di atas, supaya perubahan
+  # setup.sh/config/tests tidak lolos tanpa temuan. Suite 15 menit tetap di `suite`.
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: typecheck (tsc)
+        run: npx tsc -p tsconfig.json --noEmit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+
+      - name: deps agent (untuk uji unit)
+        run: pip install -q -r agent/requirements.txt
+
+      - name: uji negatif gate & dana (P0)
+        run: python agent/tests/test-p0-gate.py
+
+      - name: uji budget per template
+        run: python agent/tests/test-budget.py
+
+      - name: uji negatif P1 (vault/SSRF/proof/gitignore)
+        run: python agent/tests/test-p1-20261216.py
+
+      - name: syntax skrip shell
+        run: |
+          bash -n setup.sh
+          for f in scripts/*.sh; do bash -n "$f"; done
+
+      # Gate rahasia default harus MERAH: kalau hijau, instalasi publik membawa
+      # PIN/token contoh dan gerbangnya tidak berfungsi.
+      - name: gate rahasia default (harus MERAH)
+        run: |
+          printf 'APP_PIN=123456\nCRON_TOKEN=change-me-to-random-32-chars\n' > .env.local
+          set +e
+          out=$(./setup.sh --check 2>&1); rc=$?
+          set -e
+          echo "$out" | tail -20
+          [ "$rc" != "0" ] || { echo "GAGAL: --check menerima rahasia contoh"; exit 1; }
+          echo "$out" | grep -q "APP_PIN masih contoh" || { echo "GAGAL: baris APP_PIN tidak muncul"; exit 1; }
+
   suite:
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -109,3 +109,42 @@ def job_health(con, now_utc):
         elif f is not None and (o is None or f > o):
             fails.append(job)
     return dead, never, fails
+
+
+# ---------- SSRF guard untuk URL yang datang dari luar (link kartu/channel) ----------
+def url_public(url: str) -> tuple[bool, str]:
+    """True kalau URL http(s) menuju host publik.
+
+    `check_page`/`_http_ok` memakai URL dari kartu (link channel Telegram = tidak
+    dipercaya). Tanpa cek ini host bisa disuruh menembak dirinya sendiri
+    (127.0.0.1:3112, 169.254.169.254, dsb) — P1 audit 16 Des.
+    Override sadar untuk uji lokal: HAT_ALLOW_PRIVATE_URL=1.
+
+    shortcut: hostname di-resolve di sini lalu urllib resolve lagi (DNS rebinding
+    masih mungkin); cukup untuk cek pra-terbang, bukan pertahanan penuh.
+    """
+    if os.environ.get("HAT_ALLOW_PRIVATE_URL") == "1":
+        return True, ""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    u = urlparse((url or "").strip())
+    if u.scheme not in ("http", "https"):
+        return False, f"skema '{u.scheme or '-'}' tidak diizinkan"
+    host = (u.hostname or "").lower()
+    if not host:
+        return False, "URL tanpa host"
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError as e:
+        return False, f"host tidak resolve ({type(e).__name__})"
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified):
+            return False, f"host internal/privat ({ip})"
+    return True, ""

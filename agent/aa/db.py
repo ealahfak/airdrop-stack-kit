@@ -88,6 +88,9 @@ def _migrate(con: sqlite3.Connection) -> None:
 def db() -> sqlite3.Connection:
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
+    # FK: skema ini tidak mendeklarasikan REFERENCES, jadi ON = no-op hari ini —
+    # dipasang supaya tabel ber-FK yang ditambahkan nanti langsung ditegakkan.
+    con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
     _migrate(con)
     return con

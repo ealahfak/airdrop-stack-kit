@@ -519,6 +519,15 @@ class ProgressTailer(threading.Thread):
 def _http_ok(url: str) -> bool:
     """Halaman hidup? Dipakai saat probe browser gagal (SPA/CF menggantung)."""
     import urllib.request
+    # URL dari kartu/channel: blok target internal sebelum request (SSRF, P1 16 Des).
+    try:
+        from hat_common import url_public
+
+        ok_url, _why = url_public(url)
+    except Exception:  # noqa: BLE001 — guard hilang = jangan buka halaman
+        return False
+    if not ok_url:
+        return False
     # UA browser: urllib default diblok Cloudflare (403) padahal curl/curl-UA 200.
     req = urllib.request.Request(url, headers={"User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -605,8 +614,11 @@ def aa_import(tpl) -> tuple:
 
 
 def latest_proof(since_ts: float, identity: str | None = None):
-    """PNG termuda setelah run mulai. Prefer nama ber-prefix identity (aa menamai
-    `<identity>_…png`), fallback global supaya fixture/alat lama tetap jalan."""
+    """PNG termuda setelah run mulai. Dengan `identity`: WAJIB ber-prefix identity itu.
+
+    Tanpa fallback global (P1 audit 16 Des): dulu PNG milik identity lain dipakai
+    sebagai bukti kartu ini — bukti palsu yang tidak bisa dibedakan di laporan.
+    """
     best = (0.0, "")
     best_any = (0.0, "")
     try:
@@ -620,7 +632,9 @@ def latest_proof(since_ts: float, identity: str | None = None):
                 best = (m, p.name)
     except OSError:
         pass
-    return (best if best[1] else best_any)[1] or None
+    if best[1]:
+        return best[1]
+    return None if identity else (best_any[1] or None)
 
 
 def proof_uniq(path: str | None) -> int | None:
@@ -864,16 +878,21 @@ def sweep_runs(older_min: int = 30) -> int:
 FEEDBACK_DAYS = 14
 
 
-def proof_qa(shot_path: str) -> tuple[bool | None, str]:
+def proof_qa(shot_path: str | None) -> tuple[bool | None, str]:
     """Vision QA: screenshot bukti WAJIB menunjukkan konfirmasi sukses eksplisit.
 
     Bukti 8 Des (LoopLabs): kartu ditandai done padahal screenshot masih modal
     "Sign up for LOOP" dengan email kosong — verify template menganggap modal =
     selesai. Gate ini menolak bukti seperti itu; vision tak tersedia = tidak
     memblokir (None), supaya cron tidak bergantung pada satu provider.
+
+    PRIVASI (P1 audit 16 Des): screenshot bisa memuat email/handle/saldo. Pengiriman
+    ke provider LLM eksternal sekarang OPT-IN: `HAT_VISION_EXTERNAL=1`. Default mati.
     """
     if os.environ.get("HAT_NO_VISION") == "1":   # suite uji: jangan panggil jaringan
         return None, "vision dimatikan (env)"
+    if os.environ.get("HAT_VISION_EXTERNAL") != "1":
+        return None, "vision eksternal off — set HAT_VISION_EXTERNAL=1 untuk QA gambar"
     if not shot_path or not Path(shot_path).is_file():
         return None, "tanpa screenshot"
     try:
@@ -1537,7 +1556,7 @@ def main() -> int:
 
     if rc == 0 and not parked and not verdict_bad:
         proof = {"via": "exec", "run_id": run_key, "template": tpl["id"], "identity": identity, "exit": 0,
-                 "parked": False, "proof_file": shot, "proof_uniq": uniq,
+                 "parked": False, "proof_file": shot, "proof_uniq": uniq, "proof_qa": qa_why,
                  "verdict": aa_state or "verified", "reason": aa_reason, "at": now_iso()}
         # Opsi A (9 Des): situs yang compositor-nya pegged tidak bisa di-screenshot
         # (CITIZENS). Bukti = snapshot/teks progress aa; proof gambar kosong TIDAK

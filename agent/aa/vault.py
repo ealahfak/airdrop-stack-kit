@@ -22,6 +22,7 @@ import secrets
 from pathlib import Path
 
 from . import config
+from .jsonio import Denied
 from .log import get_logger
 
 log = get_logger("vault")
@@ -78,6 +79,12 @@ def _kdf(salt: bytes) -> bytes:
 
 
 def _path(kind: str, name: str, ext: str = ".enc") -> Path:
+    # Nama masuk ke path filesystem: tanpa cek ini label `../../x` bisa membaca/menulis
+    # di luar vault (P1 audit 16 Des). tolak path, izinkan label/identity biasa.
+    if not name or "/" in name or "\\" in name or ".." in name or "\x00" in name:
+        raise Denied(f"nama vault tidak sah: {name!r} (path/… tidak diizinkan)")
+    if not kind or "/" in kind or ".." in kind:
+        raise Denied(f"jenis vault tidak sah: {kind!r}")
     return config.VAULT_DIR / kind / f"{name}{ext}"
 
 

@@ -91,3 +91,26 @@ yang sama; klaim yang salah dikoreksi, bukan diikuti.
 
 P2 sisa, `npm audit` + Dependabot (butuh registry/CI), badge CI, CONTRIBUTING/template issue,
 dan pemisahan kategori `aa doctor` yang lebih dalam dari penandaan `optional`.
+
+---
+
+## 7. HASIL EKSEKUSI (16 Des 2026) — A + B + C
+
+| Item | Realisasi | Bukti |
+|---|---|---|
+| A1 | `.gitignore`: `.env`, `.env.*` (+`!.env.example`), `*.key`, `*.pem`, `*.p12`, `id_rsa*` | `git check-ignore` lolos untuk 4 nama (uji P1) |
+| A2 | `hat-poll.sh` kirim token lewat stdin `curl -K -` | `ps` tidak memuat token (argv hanya URL) |
+| A3 | `vault._path` menolak `/`, `\`, `..`, kosong; `kind` ikut dicek | uji P1: 5 nama ditolak, label normal lolos |
+| A4 | `foreign_keys=ON` di `src/lib/db.ts`; pragma di `aa/db.py` (no-op) | `pragma foreign_keys=1`, `foreign_key_check=[]` |
+| A5 | `latest_proof(identity)` tanpa fallback global | uji P1: PNG identity lain → `None` |
+| A6 | `proof_qa` opt-in `HAT_VISION_EXTERNAL=1`; alasan tercatat `proof.proof_qa` | uji P1: tanpa env → `(None, "vision eksternal off…")` |
+| A7 | `hat_common.url_public()`; dipakai `check_page` + `_http_ok` | uji P1: 127.0.0.1 / 169.254.169.254 / file:// / localhost ditolak; IP publik lolos |
+| B | `SECURITY.md`, `CHANGELOG.md`, `docs/internal/` (3 RANCANGAN + README), peringatan risiko di atas README, PIN wajib diganti | berkas ada; `--check` memperingatkan selama PIN masih PIN setup (hash `APP_PIN_AUTO_SHA`) |
+| C | job CI `fast`: tsc + test-p0 + test-budget + test-p1 + `bash -n` + gate rahasia default (harus MERAH); `paths:` diperluas | workflow YAML valid, langkah dijalankan lokal satu per satu |
+
+Perubahan fixture yang diperlukan: `test-exec-suite.py` menamai PNG `stub.png` (tanpa prefix
+identity) — perilaku lama yang kini ditolak A5. Fixture diubah meniru engine
+(`<identity>_stub.png`) dan cek memakai akhiran; suite kembali 44/44.
+
+Uji: `test-p0-gate` 9/9 · `test-budget` 8/8 · `test-p1` 5/5 (venv python 3.12 + requirements,
+meniru CI) · `test-exec-suite` 44/44 · `tsc` 0 · `--check` negatif tetap merah.

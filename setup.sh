@@ -30,10 +30,24 @@ if [ "$CHECK" = "1" ]; then
   [ -f .env.local ] && ok ".env.local" || bad ".env.local belum ada"
   # Rahasia default + permission longgar = instalasi publik yang bisa dibuka siapa pun.
   perm() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
+  warn() { echo "  ⚠ $*"; }
   if [ -f .env.local ]; then
     grep -qE '^APP_PIN=(123456)?$' .env.local && bad "APP_PIN masih contoh/kosong (setup.sh membuat 6 digit acak)"
     grep -qE '^CRON_TOKEN=(change-me.*)?$' .env.local && bad "CRON_TOKEN masih contoh/kosong (setup.sh membuat 32 hex acak)"
     [ "$(perm .env.local)" = "600" ] || bad ".env.local permission $(perm .env.local) — butuh 600"
+    # PIN masih PIN hasil setup? (dibandingkan lewat HASH, PIN tidak pernah dicetak)
+    if grep -q '^APP_PIN_AUTO_SHA=' .env.local; then
+      AUTO_SHA=$(grep '^APP_PIN_AUTO_SHA=' .env.local | cut -d= -f2)
+      CUR_SHA=$(python3 - .env.local <<'PY'
+import hashlib, pathlib, re, sys
+txt = pathlib.Path(sys.argv[1]).read_text()
+m = re.search(r"(?m)^APP_PIN=(.*)$", txt)
+print(hashlib.sha256((m.group(1) if m else "").strip().encode()).hexdigest()[:16])
+PY
+)
+      [ "$AUTO_SHA" = "$CUR_SHA" ] && \
+        warn "PIN masih PIN yang dibuat setup.sh — WAJIB diganti manual: edit APP_PIN di .env.local (lihat README §9)"
+    fi
   fi
   for f in "$AA_HOME/.env" data/airdrop.db; do
     { [ -f "$f" ] && [ "$(perm "$f")" = "600" ]; } || [ ! -f "$f" ] || bad "$f permission $(perm "$f") — butuh 600"
@@ -84,19 +98,28 @@ if [ ! -f .env.local ]; then
   PIN=$(python3 -c 'import secrets; print(f"{secrets.randbelow(10**6):06d}")')
   TOK=$(openssl rand -hex 32)
   python3 - "$ROOT/.env.local" "$PIN" "$TOK" <<'PY'
-import pathlib, sys
+import hashlib, pathlib, sys
 p = pathlib.Path(sys.argv[1])
-out = []
+pin = sys.argv[2]
+# Jejak "PIN masih yang dibuat setup": simpan HASH-nya (bukan PIN-nya), supaya
+# `--check` bisa memperingatkan tanpa pernah menyimpan/print PIN.
+mark = f"APP_PIN_AUTO_SHA={hashlib.sha256(pin.encode()).hexdigest()[:16]}"
+out, seen = [], False
 for line in p.read_text().splitlines():
     k = line.split("=", 1)[0].strip()
     if k == "APP_PIN":
-        line = f"APP_PIN={sys.argv[2]}"
+        line = f"APP_PIN={pin}"
     elif k == "CRON_TOKEN":
         line = f"CRON_TOKEN={sys.argv[3]}"
+    elif k == "APP_PIN_AUTO_SHA":
+        line, seen = mark, True
     out.append(line)
+if not seen:
+    out.append(mark)
 p.write_text("\n".join(out) + "\n")
 PY
   ok ".env.local dibuat dari .env.example — APP_PIN + CRON_TOKEN diacak"
+  echo "  ⚠ PIN di atas dibuat otomatis — WAJIB diganti manual sebelum dipakai (APP_PIN di .env.local)."
 fi
 chmod 600 .env.local
 chmod 700 data 2>/dev/null || true
@@ -139,4 +162,11 @@ Lanjutan manual:
   - isi data/aa-home/.env: TG_REPORT_BOT_TOKEN, TG_OWNER_USER_ID, GATE_VIA_REPORT=1
   - jadwal: poll 5m / exec 15m / research 30m (cron atau systemd timer)
 Periksa kapan saja: ./setup.sh --check
+
+!! PIN WAJIB DIGANTI MANUAL
+   setup.sh membuat PIN 6 digit acak supaya tidak ada default yang bisa ditebak.
+   Itu belum cukup: ganti sendiri sebelum tracker dipakai / dibuka dari luar.
+     nano .env.local      → APP_PIN=<pin pilihan Anda>
+   Selama PIN masih PIN buatan setup, `./setup.sh --check` terus menampilkan
+   peringatan (dibandingkan lewat hash APP_PIN_AUTO_SHA — PIN tidak pernah dicetak).
 MSG

@@ -99,7 +99,11 @@ if cmd == "quest run":
         png = (b"\x89PNG\r\n\x1a\n"
                + _ch(b"IHDR", struct.pack(">IIBBBBB", w_, h_, 8, 2, 0, 0, 0))
                + _ch(b"IDAT", zlib.compress(b"".join(rows), 6)) + _ch(b"IEND", b""))
-        open(os.path.join(os.environ["HAT_PROOF_DIR"], "stub.png"), "wb").write(png)
+        # Nama file MENIRU engine asli: `<identity>_<safe>_<ts>.png`. Tanpa prefix
+        # identity, `latest_proof(identity)` menolak file ini (P1: bukti identity lain
+        # tidak boleh dipakai), jadi fixture wajib memakai prefix yang sama.
+        ident = args[args.index("--identity") + 1] if "--identity" in args else "executor1"
+        open(os.path.join(os.environ["HAT_PROOF_DIR"], f"{ident}_stub.png"), "wb").write(png)
     if mode == "run_progress":
         import pathlib as _p
         root = _p.Path(os.environ["AA_PROGRESS_DIR"]) / "r777-stub-quest"
@@ -670,17 +674,19 @@ def main() -> int:
                      [d for _, d in events(db, "notice", b)])),
              ]),
         # Bukti PNG harus ikut ke project (evidence), bukan cuma nama file di proof_json.
+        # Fixture menamai file `<identity>_stub.png` (meniru engine), jadi cek pakai akhiran.
         Case("SUKSES + proof PNG tersalin ke artifacts", 0, mode="run_proof",
              checks=[
                  chk("proof_file tercatat", lambda db, t, p, a, b: (
-                     json.loads(card_status(db)[2] or "{}").get("proof_file") == "stub.png",
+                     (json.loads(card_status(db)[2] or "{}").get("proof_file") or "").endswith("_stub.png"),
                      card_status(db)[2])),
                  chk("proof_uniq > 3 (bukan blank)", lambda db, t, p, a, b: (
                      (json.loads(card_status(db)[2] or "{}").get("proof_uniq") or 0) > 3,
                      card_status(db)[2])),
-                 chk("artifacts/stub.png ada", lambda db, t, p, a, b: (
-                     any((x / "artifacts" / "stub.png").is_file()
-                         for x in a.iterdir() if x.name != "_template"),
+                 chk("artifacts/<identity>_stub.png ada", lambda db, t, p, a, b: (
+                     any(y.name.endswith("_stub.png")
+                         for x in a.iterdir() if x.name != "_template"
+                         for y in (x / "artifacts").iterdir() if (x / "artifacts").is_dir()),
                      f"isi: {[[y.name for y in (x/'artifacts').iterdir()] for x in a.iterdir() if (x/'artifacts').is_dir()]}")),
              ]),
         Case("progress aa tercatat ke exec_steps", 0, mode="run_progress",

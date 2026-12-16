@@ -1,5 +1,11 @@
 # Airdrop Stack — Tracker + Agent
 
+> ⚠️ **Baca dulu.** Kit ini **menjalankan browser dan menandatangani transaksi** dari wallet
+> yang Anda siapkan sendiri. Mulai dari **testnet**, pakai **wallet terpisah** (jangan seed
+> utama), ganti **PIN** yang dibuat `setup.sh` sebelum tracker dipakai, dan **jangan isi dana
+> besar**. Mainnet terkunci (`allow_mainnet: false`). Status: **beta** — lihat `SECURITY.md`
+> dan `CHANGELOG.md`.
+
 Satu repo, dua komponen yang saling bicara:
 
 - **tracker** (`src/`, `scripts/`, Next.js + SQLite) — screening peluang dari pesan Telegram,
@@ -184,7 +190,7 @@ Budget per kartu (opsional, di template quest): `budget: {approve_max: auto}` me
 ERC20 mengikuti template — baseline dipelajari dari run pertama yang di-ACC operator, lalu
 auto sampai 1.5× baseline (TTL 30 hari). Cap chain `max_tx_token`/`max_daily_token` tetap
 plafon. `approve_max: <angka>` memperketat tanpa baseline. Detail:
-`RANCANGAN-budget-fleksibel-20261216.md`.
+`docs/internal/RANCANGAN-budget-fleksibel-20261216.md`.
 
 Perubahan perilaku (audit 16 Des): `approve` tanpa amount (max uint256) ditolak — kecuali
 `AA_ALLOW_UNLIMITED_APPROVAL=1`; `setApprovalForAll` butuh `AA_ALLOW_OPERATOR_APPROVAL=1`
@@ -334,6 +340,9 @@ Setelah `npm run build`, **restart** proses Next.js — proses lama tetap memega
 - `APP_PIN` + `CRON_TOKEN` dibuat acak oleh `setup.sh`; `./setup.sh --check` **gagal** kalau
   masih contoh/kosong atau permission `.env.local` / `data/airdrop.db` / `data/aa-home/.env`
   bukan `600` (`data/` = `700`).
+- **PIN wajib diganti manual** setelah `setup.sh` (`APP_PIN` di `.env.local`). Selama PIN masih
+  PIN buatan setup, `--check` terus memperingatkan (dibandingkan lewat hash `APP_PIN_AUTO_SHA`;
+  PIN tidak pernah dicetak).
 - Sesi userbot Telegram disimpan terenkripsi di `data/tg-session.enc` (AES-256-GCM, kunci =
   `sha256(CRON_TOKEN)`, mode 600) — bukan plaintext di tabel `settings`.
 - UI/API hanya untuk localhost atau di balik reverse proxy ber-TLS. `/api/cron/*` dan

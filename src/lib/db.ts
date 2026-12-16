@@ -8,6 +8,9 @@ fs.mkdirSync(dir, { recursive: true });
 const db = new Database(path.join(dir, "airdrop.db"));
 db.pragma("journal_mode = WAL");
 db.pragma("busy_timeout = 5000");
+// FK dideklarasikan di skema (REFERENCES projects/tasks) tapi SQLite mematikannya
+// secara default — tanpa baris ini ON DELETE CASCADE tidak pernah jalan (P1 16 Des).
+db.pragma("foreign_keys = ON");
 
 // Skema ini = MIRROR dari DB live (hasil migrasi F2-F5a). CREATE IF NOT EXISTS
 // nol-op di DB existing — migrasi additive manual tetap WAJIB (ALTER eksplisit).

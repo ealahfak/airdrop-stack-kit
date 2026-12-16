@@ -11,6 +11,14 @@ data/cron/
 data/auth-epoch
 data/finalize-queue.jsonl
 .env.local
+# Rahasia yang tidak boleh ikut git: .env apa pun, kunci/PEM, kunci SSH.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+id_rsa*
 tsconfig.tsbuildinfo
 backups/
 __pycache__/

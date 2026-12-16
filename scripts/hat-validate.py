@@ -260,6 +260,16 @@ TERMINAL_MARKERS = (
 def check_page(url: str) -> tuple[bool, str]:
     if not url:
         return False, "kartu tanpa link"
+    # URL kartu datang dari link channel (tidak dipercaya) → blok target internal.
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from hat_common import url_public
+
+        ok_url, why = url_public(url)
+    except Exception as exc:  # noqa: BLE001 — guard hilang = jangan buka halaman
+        return False, f"guard URL tidak tersedia ({type(exc).__name__})"
+    if not ok_url:
+        return False, f"URL ditolak: {why}"
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
