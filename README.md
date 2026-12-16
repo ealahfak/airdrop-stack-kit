@@ -190,7 +190,8 @@ Per-card budget (optional, in the quest template): `budget: {approve_max: auto}`
 ERC20 cap follow the template — the baseline is learned from the first run the operator
 approves, then auto up to 1.5× that baseline (30-day TTL). The chain cap
 `max_tx_token`/`max_daily_token` stays the ceiling. `approve_max: <number>` tightens it
-without a baseline. Details: `docs/internal/RANCANGAN-budget-fleksibel-20261216.md`.
+without a baseline. The YAML keys are documented in `agent/config/policy.yaml` and in the
+`budget` block comments of `agent/docs/QUESTS.md`.
 
 Behaviour changes from the 16 Dec audit: `approve` without an amount (max uint256) is rejected
 unless `AA_ALLOW_UNLIMITED_APPROVAL=1`; `setApprovalForAll` needs `AA_ALLOW_OPERATOR_APPROVAL=1`

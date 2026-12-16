@@ -4,8 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## v0.1.0-beta — 2026-12-16
 
-First public release. It carries the **beta** label because P1/P2 backlog items are still open
-(`docs/internal/`).
+First public release. It carries the **beta** label because P1/P2 backlog items are still open.
 
 ### Security — gates & funds (`aa` agent)
 - `approve` without an amount (max uint256) is **rejected**; the explicit bypass

@@ -44,5 +44,5 @@ switch).
 
 ## Status
 
-`v0.1.0-beta` — for experienced operators. The known P1/P2 backlog lives in
-`docs/internal/RANCANGAN-P0-AUDIT-20261216.md` §5 and `docs/internal/RANCANGAN-P1-20261216.md`.
+`v0.1.0-beta` — for experienced operators. Known P1/P2 gaps: gate attempt limits, SSRF surface
+on template URLs, and the `aa doctor` categories. They are tracked in the commit history.
