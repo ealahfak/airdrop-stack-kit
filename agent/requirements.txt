@@ -1,6 +1,6 @@
 pyyaml>=6.0
 requests>=2.31
-web3>=7.0,<8
+web3>=7.0,<9
 eth-account>=0.13
 cryptography>=42
 mnemonic>=0.21
