@@ -48,7 +48,7 @@ def t_vault_traversal() -> None:
             vault._path("evm", bad)
         except Denied:
             continue
-        raise AssertionError(f"nama {bad!r} harus ditolak")
+        raise AssertionError(f"name {bad!r} must be rejected")
     assert vault._path("evm", "pikachu-1", ".json").name == "pikachu-1.json"
 
 
@@ -58,11 +58,11 @@ def t_url_guard() -> None:
     for bad in ("http://127.0.0.1:3112/api/health", "http://169.254.169.254/latest/meta-data",
                 "file:///etc/passwd", "http://localhost:3112/", "ftp://example.com/x"):
         ok, why = hc.url_public(bad)
-        assert not ok, f"{bad} harus ditolak ({why})"
-    assert hc.url_public("https://1.1.1.1/x")[0], "IP publik harus diizinkan"
+        assert not ok, f"{bad} must be rejected ({why})"
+    assert hc.url_public("https://1.1.1.1/x")[0], "a public IP must be allowed"
     os.environ["HAT_ALLOW_PRIVATE_URL"] = "1"
     try:
-        assert hc.url_public("http://127.0.0.1/x")[0], "override uji lokal harus jalan"
+        assert hc.url_public("http://127.0.0.1/x")[0], "the local-test override must work"
     finally:
         os.environ.pop("HAT_ALLOW_PRIVATE_URL", None)
 
@@ -79,7 +79,7 @@ def t_latest_proof_strict() -> None:
     now = time.time()
     other = PROOFS / "someoneelse_quest_1.png"
     other.write_bytes(b"\x89PNG\r\n\x1a\n")            # content is not read by latest_proof
-    assert m.latest_proof(now - 5, "executor1") is None, "PNG identity lain tidak boleh dipakai"
+    assert m.latest_proof(now - 5, "executor1") is None, "another identity's PNG must not be used"
     mine = PROOFS / "executor1_quest_2.png"
     mine.write_bytes(b"\x89PNG\r\n\x1a\n")
     assert m.latest_proof(now - 5, "executor1") == mine.name
@@ -100,9 +100,9 @@ def t_proof_qa_consent() -> None:
 def t_gitignore_secrets() -> None:
     for name in (".env", "deploy.key", "server.pem", "id_rsa"):
         r = subprocess.run(["git", "check-ignore", "-q", name], cwd=REPO)
-        assert r.returncode == 0, f"{name} tidak di-ignore .gitignore"
+        assert r.returncode == 0, f"{name} is not ignored by .gitignore"
     r = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=REPO)
-    assert r.returncode != 0, ".env.example harus tetap bisa di-commit"
+    assert r.returncode != 0, ".env.example must stay committable"
 
 
 case("vault._path rejects traversal", t_vault_traversal)

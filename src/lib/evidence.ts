@@ -111,7 +111,7 @@ export function projectEvidence(cardId: number | null): Evidence {
         text: (pj.text_proof as string) ?? null,
       };
     }
-  } catch { /* bukti rusak = nol */ }
+  } catch { /* broken proof = zero */ }
 
   const out: Evidence = { identity, socials: [], emails: [], evm, runs, steps, checkins: [], gas: [], proof };
   if (!fs.existsSync(AA_DB)) return out;

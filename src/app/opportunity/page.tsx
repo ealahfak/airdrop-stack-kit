@@ -94,7 +94,7 @@ export default function OppDetail() {
         <section className="enter rounded-xl border border-line bg-panel p-4">
           <h2 className="mb-2 text-sm font-semibold">📣 Sumber</h2>
           <p className="font-mono text-[11px] text-dim">
-            {src?.chat || o.chat} · pesan #{src?.msg_id ?? o.tg_msg_id ?? "-"} · {fmt(srcDate)}
+            {src?.chat || o.chat} · message #{src?.msg_id ?? o.tg_msg_id ?? "-"} · {fmt(srcDate)}
             {src && !src.in_archive ? " · (archive row already trimmed)" : ""}
             {src?.reactions != null ? ` · ♥ ${src.reactions}` : ""}
             {src?.replies != null ? ` · 💬 ${src.replies}` : ""}

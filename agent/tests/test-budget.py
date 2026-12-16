@@ -54,27 +54,27 @@ def _patch_decimals():
 
 def t_no_budget_block() -> None:
     budget.activate({"id": "plain", "steps": []})
-    assert budget.active() is None, "tanpa blok budget → state harus mati"
-    assert budget.verdict(TOKEN, 5 * UNIT, DEC) == ("auto", ""), "tanpa budget → auto (cap chain)"
-    assert not budget.FILE.exists(), "template tanpa budget tidak boleh menulis baseline"
+    assert budget.active() is None, "no budget block → state must stay off"
+    assert budget.verdict(TOKEN, 5 * UNIT, DEC) == ("auto", ""), "no budget → auto (chain cap)"
+    assert not budget.FILE.exists(), "a template without budget must not write a baseline"
 
 
 def t_gate_when_no_baseline() -> None:
     budget.activate({"id": "q1", "budget": {"approve_max": "auto"}})
     v, why = budget.verdict(TOKEN, 5 * UNIT, DEC)
     assert v == "gate" and "baseline" in why, (v, why)
-    assert not budget.FILE.exists(), "baseline tidak boleh lahir sebelum ACC"
+    assert not budget.FILE.exists(), "the baseline must not exist before approval"
 
 
 def t_auto_within_baseline() -> None:
     budget.activate({"id": "q2", "budget": {"approve_max": "auto"}})
     budget.learn(TOKEN, 5 * UNIT, DEC)
     assert budget.verdict(TOKEN, 5 * UNIT, DEC)[0] == "auto"
-    assert budget.verdict(TOKEN, 7 * UNIT, DEC)[0] == "auto", "≤ 1.5× baseline harus auto"
-    assert budget.verdict(TOKEN, 8 * UNIT, DEC)[0] == "gate", "> 1.5× baseline harus gate"
+    assert budget.verdict(TOKEN, 7 * UNIT, DEC)[0] == "auto", "≤ 1.5× baseline must be auto"
+    assert budget.verdict(TOKEN, 8 * UNIT, DEC)[0] == "gate", "> 1.5× baseline must gate"
     data = json.loads(budget.FILE.read_text())
     assert data["q2"][TOKEN.lower()]["amount"] == 5.0 and data["q2"][TOKEN.lower()]["runs"] == 1
-    assert oct(budget.FILE.stat().st_mode)[-3:] == "600", "baseline harus 0600"
+    assert oct(budget.FILE.stat().st_mode)[-3:] == "600", "baseline must be 0600"
 
 
 def t_token_scope() -> None:
@@ -98,7 +98,7 @@ def t_ttl() -> None:
     data["q5"] = {TOKEN.lower(): {"amount": 5.0, "decimals": DEC, "runs": 2, "seen_at": old}}
     budget.FILE.write_text(json.dumps(data))
     v, why = budget.verdict(TOKEN, 1 * UNIT, DEC)
-    assert v == "gate" and "baseline" in why, "baseline 40 hari harus diabaikan"
+    assert v == "gate" and "baseline" in why, "a 40-day-old baseline must be ignored"
 
 
 def t_precheck_gate_and_learn() -> None:
@@ -110,7 +110,7 @@ def t_precheck_gate_and_learn() -> None:
     except Gate:
         pass
     else:
-        raise AssertionError("tanpa baseline, _precheck harus Gate")
+        raise AssertionError("without a baseline, _precheck must raise Gate")
     payload = {"chain": CHAIN, "identity": "id1", "label": LABEL, "to": TOKEN,
                "amount": "500000", "template": "q6"}
     db.execute("INSERT INTO gates(kind,summary,payload,payload_hash,code_hash,status,created_at)"
@@ -120,14 +120,14 @@ def t_precheck_gate_and_learn() -> None:
     sender._precheck(CHAIN, "id1", LABEL, TOKEN, dec)      # gate APPROVED → must pass + learn
     data = json.loads(budget.FILE.read_text())
     assert data["q6"][TOKEN.lower()]["amount"] == 0.5, data
-    assert budget.verdict(TOKEN, 600_000, DEC)[0] == "auto", "baseline 0.5 harus mengizinkan 0.6"
+    assert budget.verdict(TOKEN, 600_000, DEC)[0] == "auto", "a 0.5 baseline must allow 0.6"
 
 
 def t_activate_resets() -> None:
     budget.activate({"id": "a", "budget": {"approve_max": 1}})
     assert budget.active() is not None
     budget.activate({"id": "b"})           # next quest without a budget
-    assert budget.active() is None, "run_daily: state harus reset per quest"
+    assert budget.active() is None, "run_daily: state must reset per quest"
 
 
 case("§6.1 no budget block → old behavior", t_no_budget_block)

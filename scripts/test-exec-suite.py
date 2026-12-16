@@ -521,7 +521,7 @@ def main() -> int:
              checks=[
                  chk("zero events", lambda db, t, p, a, b: (len(events(db, base=b)) == 0, f"{len(events(db, base=b))} event")),
                  chk("lock NOT released", lambda db, t, p, a, b: (
-                     (setting(db, "exec_lock") or "0") != "0", "lock jadi 0 = melepas lock runner lain")),
+                     (setting(db, "exec_lock") or "0") != "0", "lock became 0 = released another runner's lock")),
              ]),
         Case("gate5 daily quota full", 0, setup=set_daily_full,
              checks=[chk("zero events", lambda db, t, p, a, b: (len(events(db, base=b)) == 0, f"{len(events(db, base=b))} event"))]),
@@ -530,10 +530,10 @@ def main() -> int:
         Case("gate5 quota full: daily lane STILL runs", 0, mode="ok", setup=set_daily_full_daily_card,
              checks=[chk("daily lane started", lambda db, t, p, a, b: (
                  bool(events(db, "start", b)),
-                 "nol start — lane daily ikut diblokir kuota kartu baru"))]),
+                 "zero starts — the daily lane got blocked by the new-card quota"))]),
         Case("gate5 quota full: card lane blocked", 0, mode="ok", setup=set_daily_card_only,
              checks=[chk("no starts in card lane", lambda db, t, p, a, b: (
-                 not events(db, "start", b), f"{len(events(db,'start',b))} start — kuota kartu baru bocor"))]),
+                 not events(db, "start", b), f"{len(events(db,'start',b))} start(s) — new-card quota leaked"))]),
         # Smart path (13 Dec): a one-shot never enters the daily lane even if the
         # template wrongly sets daily: true → the card completes right away.
         Case("one-shot with daily → done, not daily", 0, setup=set_one_shot_daily,
@@ -542,7 +542,7 @@ def main() -> int:
                          (db.execute("SELECT status FROM opportunities WHERE name='ZZ Whitelist'").fetchone() or ["?"])[0])),
                      chk("not in daily lane", lambda db, t, p, a, b: (
                          (db.execute("SELECT COALESCE(queue,'card') FROM opportunities WHERE name='ZZ Whitelist'").fetchone() or [""])[0] != "daily",
-                         "kartu one-shot masuk lane daily"))]),
+                         "one-shot card entered the daily lane"))]),
         # URL-based verify must not be loaded — prevents a false positive before the run.
         Case("verify-URL template rejected", 1, setup=set_url_verify,
              checks=[chk("zero runs", lambda db, t, p, a, b: (
@@ -571,7 +571,7 @@ def main() -> int:
         # Parking must NOT lock permanently: after 6 hours the page is re-checked.
         Case("template parked with old 'at' → recheck", 0, setup=set_parked_old,
              checks=[chk("recheck runs", lambda db, t, p, a, b: (
-                 bool(events(db, "start", b)), f"{len(events(db, 'start', b))} start (harus >=1)"))]),
+                 bool(events(db, "start", b)), f"{len(events(db, 'start', b))} start(s) (must be >=1)"))]),
         Case("preflight CF blocked", 0, mode="probe_cf",
              checks=[
                  chk("stale count rises", lambda db, t, p, a, b: (
@@ -595,7 +595,7 @@ def main() -> int:
                  chk("park event", lambda db, t, p, a, b: (bool(events(db, "park", b)), "nol park")),
                  chk("card returns to new", lambda db, t, p, a, b: (card_status(db)[0] == "new", card_status(db)[0])),
                  chk("no second start", lambda db, t, p, a, b: (
-                     len(events(db, "start", b)) == 1, f"{len(events(db, 'start', b))} start (harus tepat 1)")),
+                     len(events(db, "start", b)) == 1, f"{len(events(db, 'start', b))} start(s) (must be exactly 1)")),
                  chk("no workspace (parked)", lambda db, t, p, a, b: (
                      not [x for x in a.iterdir() if x.name != "_template"],
                      f"{[x.name for x in a.iterdir() if x.name != '_template']}")),
@@ -747,7 +747,7 @@ def main() -> int:
         Case("run UNVERIFIED (real aa: verified:false, exit 0)", 1, mode="run_unverified",
              checks=[
                  chk("card must NOT be done", lambda db, t, p, a, b: (
-                     card_status(db)[0] != "done", f"kartu jadi {card_status(db)[0]} — FALSE DONE")),
+                     card_status(db)[0] != "done", f"card is {card_status(db)[0]} — FALSE DONE")),
                  chk("nol event done", lambda db, t, p, a, b: (
                      not events(db, "done", b), f"{len(events(db,'done',b))} event done")),
                  chk("streak naik", lambda db, t, p, a, b: (
@@ -759,7 +759,7 @@ def main() -> int:
         Case("run FAILED data (real aa: ok:false, exit 0)", 1, mode="run_failed_data",
              checks=[
                  chk("card must NOT be done", lambda db, t, p, a, b: (
-                     card_status(db)[0] != "done", f"kartu jadi {card_status(db)[0]} — FALSE DONE")),
+                     card_status(db)[0] != "done", f"card is {card_status(db)[0]} — FALSE DONE")),
                  chk("nol event done", lambda db, t, p, a, b: (
                      not events(db, "done", b), f"{len(events(db,'done',b))} event done")),
              ]),

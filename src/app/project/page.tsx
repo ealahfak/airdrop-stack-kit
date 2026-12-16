@@ -145,7 +145,7 @@ export default function ProjectDetail() {
             </section>
             <section className="enter rounded-xl border border-line bg-panel p-4">
               <h2 className="mb-2 text-sm font-semibold">Log status (30 terakhir)</h2>
-              <p className="mb-2 text-xs text-dim">✅ ok = diam · ❌ fail = merah + notif di kartu sampai ok berikutnya.</p>
+              <p className="mb-2 text-xs text-dim">✅ ok = silent · ❌ fail = red + a card notice until the next ok.</p>
               <ul className="space-y-1">
                 {cronEvents.length === 0 && <li className="text-xs text-dim">No events yet — cron logs appear once the runner sends a status (ok/fail).</li>}
                 {cronEvents.map((e, i) => (
@@ -269,10 +269,10 @@ export default function ProjectDetail() {
               )}
               {ev.proof?.file && (
                 <div>
-                  <p className="text-dim">Bukti{ev.proof.verdict ? ` · ${ev.proof.verdict}` : ""}</p>
+                  <p className="text-dim">Proof{ev.proof.verdict ? ` · ${ev.proof.verdict}` : ""}</p>
                   <a href={`/api/exec/proof/${ev.proof.file}`} target="_blank" rel="noreferrer">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/api/exec/proof/${ev.proof.file}`} alt="bukti eksekusi"
+                    <img src={`/api/exec/proof/${ev.proof.file}`} alt="execution proof"
                       className="mt-1 max-h-56 w-auto rounded-lg border border-line" />
                   </a>
                 </div>

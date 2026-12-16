@@ -55,9 +55,9 @@ def expect_denied(fn, needle: str) -> None:
     try:
         fn()
     except Denied as e:
-        assert needle.lower() in str(e).lower(), f"pesan tidak memuat '{needle}': {e}"
+        assert needle.lower() in str(e).lower(), f"message does not contain '{needle}': {e}"
         return
-    raise AssertionError("harus Denied, malah lolos")
+    raise AssertionError("expected Denied, but it passed")
 
 
 def sft_calldata(approved: bool = True) -> str:
@@ -80,7 +80,7 @@ def t_unlimited_bypass_logged() -> None:
     finally:
         policy.check_token_amount = orig
         os.environ.pop("AA_ALLOW_UNLIMITED_APPROVAL", None)
-    assert db.one("SELECT id FROM events WHERE kind='approval' ORDER BY id DESC"), "event approval tidak ditulis"
+    assert db.one("SELECT id FROM events WHERE kind='approval' ORDER BY id DESC"), "approval event was not written"
 
 
 # ---------- 1.1 setApprovalForAll ----------
@@ -97,7 +97,7 @@ def t_sft_gate_when_enabled() -> None:
         return
     finally:
         os.environ.pop("AA_ALLOW_OPERATOR_APPROVAL", None)
-    raise AssertionError("setApprovalForAll harus minta gate, malah lolos")
+    raise AssertionError("setApprovalForAll must ask for a gate, but it passed")
 
 
 # ---------- 1.1 cap token ----------
@@ -110,7 +110,7 @@ def t_token_cap() -> None:
         except Denied as e:
             assert "per-tx cap" in str(e), e
         else:
-            raise AssertionError("amount di atas cap token harus Denied")
+            raise AssertionError("amount above the token cap must be Denied")
         policy.check_token_amount(CHAIN, TOKEN, 500_000, LABEL)        # 0.5 units → passes
     finally:
         policy.token_decimals = orig
@@ -132,10 +132,10 @@ def t_gate_scope() -> None:
     os.environ["AA_GATE_OFF_ENABLE"] = "1"
     policy.set_gate_scope("mati")
     assert policy.gate_scope() == "mati"
-    assert policy.needs_gate("tx", mainnet=True)[0] is True, "mainnet harus tetap gate walau scope mati"
-    assert policy.needs_gate("tx", mainnet=False, contract_ok=True)[0] is False, "testnet harus lolos"
+    assert policy.needs_gate("tx", mainnet=True)[0] is True, "mainnet must stay gated even when the scope is off"
+    assert policy.needs_gate("tx", mainnet=False, contract_ok=True)[0] is False, "testnet must pass"
     assert policy.needs_gate("sign_typed", mainnet=True, risky=True)[0] is True
-    assert db.one("SELECT id FROM events WHERE kind='gate_scope' ORDER BY id DESC"), "event gate_scope tidak ditulis"
+    assert db.one("SELECT id FROM events WHERE kind='gate_scope' ORDER BY id DESC"), "gate_scope event was not written"
     # without the operator marker, scope-off must be ignored (fail-safe)
     os.environ.pop("AA_GATE_OFF_ENABLE", None)
     assert policy.gate_scope() == "mainnet"
@@ -150,7 +150,7 @@ def t_payload_hash_full() -> None:
     a = gates.with_data({"k": 1}, head + "bb")
     b = gates.with_data({"k": 1}, head + "cc")
     assert a["data_len"] == len(head + "bb") and len(a["data_sha256"]) == 16
-    assert gates._hash(a) != gates._hash(b), "dua payload beda harus punya hash beda"
+    assert gates._hash(a) != gates._hash(b), "two different payloads must hash differently"
 
 
 # ---------- 1.3 eth_sendTransaction (browser path) ----------
@@ -183,7 +183,7 @@ def t_evm_tx_guards() -> None:
         except Gate:
             pass
         else:
-            raise AssertionError("tx ke kontrak tak allowlist harus Gate")
+            raise AssertionError("tx to a non-allowlisted contract must raise Gate")
         # C: allowlisted contract → goes straight through + origin is traced
         policy.allowlisted_contract = lambda name, addr: True
         b = _bridge()

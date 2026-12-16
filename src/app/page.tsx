@@ -367,7 +367,7 @@ export default function Home() {
           <div className="min-w-0 leading-tight">
             <p className="truncate text-sm font-extrabold tracking-tight">Airdrop Tracker</p>
             <p className="truncate text-[11px] text-dim">
-              {live ? "poll active" : "check connection"} · {tab === "garapan" ? projects.length : opps.length} kartu
+              {live ? "poll active" : "check connection"} · {tab === "garapan" ? projects.length : opps.length} cards
             </p>
           </div>
         </div>
@@ -390,7 +390,7 @@ export default function Home() {
           <div className="flex-1 leading-tight">
             <h1 className="text-sm font-extrabold tracking-tight">Airdrop Tracker</h1>
             <p className="truncate text-[11px] leading-tight text-dim">
-              {live ? "poll active" : "check connection"} · {tab === "garapan" ? projects.length : opps.length} kartu
+              {live ? "poll active" : "check connection"} · {tab === "garapan" ? projects.length : opps.length} cards
             </p>
           </div>
         </div>
@@ -496,7 +496,7 @@ export default function Home() {
                   className="mt-2 w-full rounded-lg border border-moss/50 bg-moss/10 px-4 py-2.5 text-xs font-semibold text-moss active:scale-95 disabled:opacity-50">
                   {gateBusy ? "⏳ menerapkan…" : "✅ Terapkan"}
                 </button>
-                <p className="mt-2 text-[10px] text-dim">Kunci yang tetap jalan apa pun scope: nilai TX (check_value), allow_mainnet:false, scam_check=bad, origin CLI, killswitch.</p>
+                <p className="mt-2 text-[10px] text-dim">Locks that hold whatever the scope: TX value (check_value), allow_mainnet:false, scam_check=bad, origin CLI, killswitch.</p>
               </section>
             ) : (<>
             {/* USERBOT */}
@@ -572,7 +572,7 @@ export default function Home() {
 
             <section className="rounded-xl border border-line bg-panel p-4">
               <h2 className="mb-1 text-sm font-semibold">Watched groups</h2>
-              <p className="mb-3 text-xs text-dim">Kartu cuma lahir dari chat di daftar ini ({chats.length}).</p>
+              <p className="mb-3 text-xs text-dim">Cards only come from chats in this list ({chats.length}).</p>
               <form className="mb-3 flex gap-2"
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -621,7 +621,7 @@ export default function Home() {
 
             <section className="rounded-xl border border-line bg-panel p-4">
               <h2 className="mb-1 text-sm font-semibold">LLM (jalur agent)</h2>
-              <p className="mb-3 text-xs text-dim">Nol LLM di app (K2) — yang menyala di sini dipakai agent saat memperkaya kartu &amp; digest. Mati = kartu tetap terbit.</p>
+              <p className="mb-3 text-xs text-dim">No LLM in the app (K2) — what is switched on here is used by the agent when enriching cards &amp; the digest. Mati = kartu tetap terbit.</p>
               {llm["llm_breaker_fails"] && llm["llm_breaker_fails"] !== "0" ? (
                 <div className="mb-2 flex items-center justify-between rounded-lg border border-alert/50 bg-alert/10 px-3 py-2">
                   <span className="text-xs text-alert">⚡ breaker AKTIF ({llm["llm_breaker_fails"]} fail)</span>
@@ -1325,7 +1325,7 @@ export default function Home() {
                         <li key={j} className="rounded-lg bg-panel2 p-2.5 text-xs">
                           <p>{it.ringkasan}</p>
                           {it.hint ? <p className="mt-1 text-[11px] text-signal">💡 {it.hint}</p> : null}
-                          <p className="mt-1 font-mono text-[10px] text-dim">{it.n_pesan} pesan · {timeAgo(String(it.at))}</p>
+                          <p className="mt-1 font-mono text-[10px] text-dim">{it.n_pesan} messages · {timeAgo(String(it.at))}</p>
                           {it.sample?.length ? (
                             <details className="mt-1">
                               <summary className="cursor-pointer text-[10px] text-link">sumber ({it.sample.length})</summary>

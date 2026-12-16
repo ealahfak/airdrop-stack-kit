@@ -33,7 +33,7 @@ export default function AaDailyTab() {
   return (
     <div className="enter space-y-3">
       <div className="rounded-xl border border-line bg-panel px-4 py-2.5 text-xs text-dim">
-        {cards.length} kartu berulang · dikerjakan AA lewat cron <b className="text-ink">hat-exec</b> (checks every 15 minutes, runs on its cooldown)
+        {cards.length} recurring cards · worked by AA through the cron <b className="text-ink">hat-exec</b> (checks every 15 minutes, runs on its cooldown)
       </div>
 
       {cards.map((c) => (

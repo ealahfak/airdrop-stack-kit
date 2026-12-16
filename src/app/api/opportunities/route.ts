@@ -19,7 +19,7 @@ export async function GET(req: Request) {
               COALESCE(json_extract(s.value, '$.screenshot'), json_extract(e.value, '$.screenshot')) AS probe_shot,
               COALESCE(json_extract(s.value, '$.n_probe'),    json_extract(e.value, '$.n_probe'))    AS probe_n,
               -- Eskalasi (2x ambigu) punya barisnya sendiri; verdict-nya dibaca
-              -- lewat COALESCE di atas supaya tooltip kartu eskalasi tidak kosong.
+              -- through COALESCE above so the escalation card tooltip is never empty.
               CASE WHEN e.key IS NOT NULL THEN 1 ELSE 0 END AS probe_escalated
          FROM opportunities o
          LEFT JOIN settings s ON s.key = 'template_probe:' || o.id

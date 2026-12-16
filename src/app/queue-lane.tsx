@@ -94,7 +94,7 @@ export default function QueueLane({ lane, onCancelled }: { lane: "card" | "daily
       <p className="mt-2 text-[10px] leading-relaxed text-dim">
         {isDaily
           ? <>🔁 daily = recurring routine, <b>no limit</b> per day. The run button processes both lanes.</>
-          : <>📦 kartu baru dibatasi kuota harian ({st?.done_today ?? 0}/{st?.daily_max ?? 0} terpakai). Tombol jalan memproses kedua lane.</>}
+          : <>📦 new cards are limited by the daily quota ({st?.done_today ?? 0}/{st?.daily_max ?? 0} terpakai). The run button processes both lanes.</>}
       </p>
     </section>
   );

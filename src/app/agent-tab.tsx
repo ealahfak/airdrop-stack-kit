@@ -220,7 +220,7 @@ export default function AgentTab() {
       {/* ===== QUEUE (ACC cards) ===== */}
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">📦 Antrean ({qCards.length} kartu baru)</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">📦 Queue ({qCards.length} new cards)</h3>
           <button
             onClick={async () => {
               setRunning(true);
@@ -284,7 +284,7 @@ export default function AgentTab() {
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12px] font-semibold text-signal">memvalidasi {val.busy.name ?? val.busy.id}</p>
               <p className="truncate font-mono text-[10px] text-dim">
-                {val.busy.started_at ? <Elapsed at={val.busy.started_at} /> : "…"} · kartu lain terkunci
+                {val.busy.started_at ? <Elapsed at={val.busy.started_at} /> : "…"} · other cards locked
               </p>
             </div>
           </div>
@@ -368,7 +368,7 @@ export default function AgentTab() {
             {st.enabled ? "ON" : "OFF"}
           </span>
         </div>
-        <p className="mb-3 mt-1 text-[11px] text-dim">Auto-dalam-batas: kartu ACC di Peluang → cocok template by domain → cron jalanin aa (maks {st.daily_max}/hari).</p>
+        <p className="mb-3 mt-1 text-[11px] text-dim">Auto-within-caps: ACC cards in Opportunities → template matched by domain → cron runs aa (maks {st.daily_max}/hari).</p>
         <button onClick={async () => {
           const v = st.enabled ? "0" : "1";
           const r = await fetch("/api/settings/llm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exec_enabled: v }) }).then((x) => x.json());
