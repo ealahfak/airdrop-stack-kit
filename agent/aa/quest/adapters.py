@@ -35,9 +35,9 @@ class Base:
     async def after(self, b, q, proof):
         """Take the completion screenshot. Verification lives in quest.verify.
 
-        `no_screenshot: true` di quest YAML → skip. Untuk halaman yang
-        compositor-nya pegged (CITIZENS 9 Des) — screenshot selalu timeout
-        45s padahal aksi sukses. Bukti = verify + proof_mode=text di hat-exec.
+        `no_screenshot: true` in the quest YAML → skip. For pages whose
+        compositor is pegged (CITIZENS 9 Dec) — the screenshot always times out after
+        45s even though the action succeeded. Proof = verify + proof_mode=text in hat-exec.
         """
         if q.get("no_screenshot"):
             return

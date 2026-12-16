@@ -22,11 +22,11 @@ def _hash(payload: dict) -> str:
 
 
 def with_data(payload: dict, data: str) -> dict:
-    """Payload gate dengan calldata UTUH + jejak panjang/hash.
+    """Gate payload carrying the FULL calldata plus length/hash trace.
 
-    Dulu caller memotong `data[:4000]` sebelum `_hash`, jadi dua transaksi yang
-    sama di 4000 karakter pertama punya hash identik dan satu approval berlaku
-    untuk keduanya (audit 16 Des, P0 #2). Yang dipotong hanya teks ringkasan.
+    Callers used to truncate `data[:4000]` before `_hash`, so two transactions
+    identical in their first 4000 characters hashed the same and one approval
+    covered both (audit 16 Dec, P0 #2). Only the summary text is truncated.
     """
     return {**payload, "data": data, "data_len": len(data),
             "data_sha256": hashlib.sha256(data.encode()).hexdigest()[:16]}
@@ -37,8 +37,8 @@ def _ttl() -> int:
 
 
 def pending_for(payload: dict) -> dict | None:
-    # 'undelivered' ikut dianggap ada: kalau tidak, setiap percobaan ulang membuat gate
-    # baru dan tabelnya penuh gate mati yang tidak bisa disetujui siapa pun.
+    # 'undelivered' counts as existing too: otherwise every retry creates a new gate
+    # and the table fills with dead gates nobody can approve.
     return db.one("SELECT * FROM gates WHERE payload_hash=? AND status IN ('pending','undelivered')"
                   " ORDER BY id DESC", (_hash(payload),))
 
@@ -54,42 +54,42 @@ def create(kind: str, summary: str, payload: dict) -> int:
         (kind, summary, json.dumps(payload, default=str), _hash(payload),
          hashlib.sha256(code.encode()).hexdigest(), db.now()))
     db.event("gate", f"#{gid} {kind}: {summary[:160]}", payload.get("identity_id"), level="warn")
-    # Kode gate = kredensial. DM owner saja; grup forum berisi anggota lain.
+    # The gate code is a credential. DM the owner only; forum groups hold other members.
     delivered = notify.send_owner(notify.gate_message(gid, kind, summary, code), silent=False)
     if not delivered:
-        # Dua kasus yang sangat berbeda, jangan disamakan:
+        # Two very different cases — do not conflate them:
         #
-        # 1. Owner TIDAK dikonfigurasi (dev/CI/shell lokal). send_owner mencetak kode ke
-        #    stderr — operator yang menjalankan perintah tetap melihatnya, jadi gate ini
-        #    masih bisa disetujui. Status tetap 'pending'.
-        # 2. Owner ADA tapi pengiriman gagal (bot mati, token salah, jaringan). Kode
-        #    benar-benar tidak sampai ke siapa pun -> gate mati sampai TTL habis.
-        #    Tandai 'undelivered' supaya `aa gate list` memperingatkan dan
-        #    `aa gate resend` bisa membuat kode baru.
+        # 1. Owner NOT configured (dev/CI/local shell). send_owner prints the code to
+        #    stderr — the operator running the command still sees it, so this gate can
+        #    still be approved. Status stays 'pending'.
+        # 2. Owner EXISTS but delivery failed (bot down, wrong token, network). The code
+        #    truly reached nobody -> the gate is dead until the TTL runs out.
+        #    Mark it 'undelivered' so `aa gate list` warns and
+        #    `aa gate resend` can mint a fresh code.
         if notify.owner_id():
             db.execute("UPDATE gates SET status='undelivered' WHERE id=?", (gid,))
-            db.event("gate", f"#{gid} kode GAGAL terkirim ke owner (cek TG_OWNER_USER_ID)",
+            db.event("gate", f"#{gid} code FAILED to reach owner (check TG_OWNER_USER_ID)",
                      level="error")
-            log.error("gate #%s dibuat TANPA kode terkirim — jalankan `aa gate resend %s`", gid, gid)
+            log.error("gate #%s created WITHOUT a delivered code — run `aa gate resend %s`", gid, gid)
         else:
-            db.event("gate", f"#{gid} owner belum dikonfigurasi — kode dicetak ke stderr",
+            db.event("gate", f"#{gid} owner not configured yet — code printed to stderr",
                      level="warn")
     return gid
 
 
 def resend(gid: int) -> dict:
-    """Kirim ulang kode gate yang belum terkirim / belum diputus.
+    """Resend the code of a gate that was never delivered / never decided.
 
-    Kode lama tidak bisa dipulihkan (yang disimpan hanya sha256), jadi kode BARU
-    dibuat dan code_hash ditimpa. Aman karena gate belum pernah dipakai: status
-    pending/undelivered berarti belum ada yang menyetujui apa pun.
+    The old code cannot be recovered (only its sha256 is stored), so a NEW code
+    is minted and code_hash is overwritten. Safe because the gate was never used:
+    status pending/undelivered means nobody has approved anything.
     """
     row = db.one("SELECT * FROM gates WHERE id=?", (gid,))
     if not row:
-        raise SystemExit(f"gate #{gid} tidak ada")
+        raise SystemExit(f"gate #{gid} does not exist")
     if row["status"] not in ("pending", "undelivered"):
-        raise SystemExit(f"gate #{gid} berstatus '{row['status']}' — hanya pending/undelivered "
-                         f"yang bisa dikirim ulang")
+        raise SystemExit(f"gate #{gid} has status '{row['status']}' — only pending/undelivered "
+                         f"can be resent")
     code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
     db.execute("UPDATE gates SET code_hash=?, status='pending' WHERE id=?",
                (hashlib.sha256(code.encode()).hexdigest(), gid))
@@ -99,7 +99,7 @@ def resend(gid: int) -> dict:
         db.event("gate", f"#{gid} kode dikirim ulang ke owner")
     else:
         db.execute("UPDATE gates SET status='undelivered' WHERE id=?", (gid,))
-        db.event("gate", f"#{gid} kode GAGAL dikirim ulang", level="error")
+        db.event("gate", f"#{gid} code FAILED on resend", level="error")
     return {"gate": gid, "delivered": ok, "status": "pending" if ok else "undelivered",
             "identity_id": payload.get("identity_id")}
 
@@ -125,7 +125,7 @@ def _check_code(gid: int, code: str) -> dict:
     if r["status"] != "pending":
         raise Denied(f"gate #{gid} already {r['status']}")
     given = code.strip().upper()
-    # Hash-only: kode plaintext tidak pernah disimpan (kolom `code` sudah dimigrasi keluar).
+    # Hash-only: the plaintext code is never stored (the `code` column was migrated out).
     ok = hmac.compare_digest(hashlib.sha256(given.encode()).hexdigest(), r["code_hash"] or "")
     if not ok:
         raise Denied(f"wrong code for gate #{gid}")
@@ -174,8 +174,8 @@ def consume(payload: dict) -> dict | None:
 
 
 def list_gates(status: str = "pending") -> list[dict]:
-    # 'undelivered' = gate yang kodenya tidak pernah sampai; tanpa ditampilkan di daftar
-    # pending, operator tidak punya cara melihat gate mana yang butuh `aa gate resend`.
+    # 'undelivered' = a gate whose code never arrived; if it were hidden from the pending
+    # list the operator would have no way to see which gate needs `aa gate resend`.
     want = ("pending", "undelivered") if status == "pending" else (status,)
     q = "SELECT id,kind,summary,status,created_at FROM gates WHERE status IN (%s) ORDER BY id DESC LIMIT 50" % (
         ",".join("?" * len(want)),)
@@ -189,8 +189,8 @@ def list_gates(status: str = "pending") -> list[dict]:
 
 
 def get_gate(gid: int) -> dict:
-    """Return satu gate lengkap + payload. Dipakai bot tracker untuk mapping
-    approve → origin → resume kartu needs_operator yang terkait."""
+    """Return one full gate + payload. The tracker bot uses it to map
+    approve → origin → resume the related needs_operator card."""
     q = "SELECT * FROM gates WHERE id=?"
     r = db.one(q, (gid,))
     if not r:
@@ -224,16 +224,16 @@ def expire_old() -> int:
 
 
 TRACKER_ENV = "./.env.local"
-# Nama unit tracker boleh beda per instalasi; override dengan AA_TRACKER_UNIT.
+# The tracker unit name may differ per installation; override it with AA_TRACKER_UNIT.
 TRACKER_UNIT = config.env("AA_TRACKER_UNIT", "airdrop-tracker")
 
 
 def _refuse_if_shared_poller(token: str) -> None:
-    """Dua getUpdates pada token yang sama = update saling dicuri (offset saling menimpa).
+    """Two getUpdates on the same token = updates stolen from each other (offsets collide).
 
-    Bot tracker memegang long-poll token ini. Kalau service-nya hidup dan memakai
-    token yang sama, poll di sini DILARANG — perintah operator dibaca di sana.
-    Override sadar: AA_ALLOW_SHARED_POLL=1 (hanya setelah bot tracker dimatikan).
+    The tracker bot holds the long-poll on this token. If its service is up and uses
+    the same token, polling here is FORBIDDEN — operator commands are read there.
+    Deliberate override: AA_ALLOW_SHARED_POLL=1 (only after the tracker bot is stopped).
     """
     if config.env("AA_ALLOW_SHARED_POLL") == "1":
         return
@@ -254,18 +254,19 @@ def _refuse_if_shared_poller(token: str) -> None:
                        capture_output=True, text=True)
     if r.stdout.strip() == "active":
         raise Denied(
-            f"poll gate DITOLAK: bot tracker ({TRACKER_UNIT}) aktif memakai token yang "
-            "sama dan sudah memegang long-poll. Dua poller = update saling dicuri. Perintah "
-            "approve/stop dibaca bot tracker — kirim ke sana. Untuk memaksa: matikan service "
-            "lalu set AA_ALLOW_SHARED_POLL=1.")
+            f"gate poll REFUSED: tracker bot ({TRACKER_UNIT}) is active on the same "
+            "token and already holds the long-poll. Two pollers = updates stolen from each "
+            "other. approve/stop commands are read by the tracker bot — send them there. "
+            "To force it: stop the service "
+            "then set AA_ALLOW_SHARED_POLL=1.")
 
 
 def poll_telegram() -> dict:
     """Ingest `approve <id> <CODE>` / `reject <id>` / `mode ...` / `stop` / `go` from the owner only.
 
-    Honest by construction: kalau Telegram menjawab `ok:false` (termasuk 409 Conflict karena
-    long-poll proses lain), fungsi ini RAISE — bukan pulang dengan `updated:{}` yang terbaca
-    "sehat" padahal buta. Cron penjaga bergantung pada exit code, bukan pada isi pesan.
+    Honest by construction: when Telegram answers `ok:false` (including 409 Conflict from
+    another process's long-poll), this function RAISES — it never returns `updated:{}` that
+    reads "healthy" while blind. The watchdog cron relies on the exit code, not the message.
     """
     token, owner = config.env("TG_REPORT_BOT_TOKEN"), config.env("TG_OWNER_USER_ID")
     if not (token and owner):
@@ -283,20 +284,20 @@ def poll_telegram() -> dict:
                             params={"offset": state.get("offset", 0), "timeout": 0,
                                     "allowed_updates": '["message"]'}, timeout=20)
     except requests.RequestException as e:
-        raise Denied(f"getUpdates gagal jaringan: {type(e).__name__}: {e}") from e
+        raise Denied(f"getUpdates network failure: {type(e).__name__}: {e}") from e
     try:
         r = resp.json()
     except ValueError:
-        raise Denied(f"getUpdates balas non-JSON (HTTP {resp.status_code})")
+        raise Denied(f"getUpdates returned non-JSON (HTTP {resp.status_code})")
     if not r.get("ok"):
         code = r.get("error_code") or resp.status_code
         desc = str(r.get("description") or "")[:200]
         if code == 409:
             raise Denied(
-                "getUpdates 409 Conflict — bot token ini sedang di-long-poll proses lain "
-                f"({desc}). Selama itu pesan approve/stop TIDAK terbaca; poll gate tidak sah "
-                "dilaporkan sukses.")
-        raise Denied(f"getUpdates gagal HTTP {code}: {desc}")
+                "getUpdates 409 Conflict — this bot token is being long-polled by another "
+                f"process ({desc}). While that lasts approve/stop messages are NOT read; a gate "
+                "poll must not be reported as success.")
+        raise Denied(f"getUpdates failed HTTP {code}: {desc}")
 
     changed: dict = {}
     for upd in r.get("result", []):
@@ -326,8 +327,8 @@ def poll_telegram() -> dict:
                 guard.unkill()
                 changed["kill"] = "off"
         except (Denied, SystemExit) as e:
-            # Satu perintah salah (kode keliru, gate kedaluwarsa) tidak boleh
-            # membatalkan perintah lain di batch yang sama.
+            # One bad command (wrong code, expired gate) must not
+            # cancel the other commands in the same batch.
             changed[parts[1] if len(parts) > 1 else cmd] = f"error: {e}"
     state_file.write_text(json.dumps(state))
     return {"updated": changed}

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Prestate verifier — jalankan `verify` template di halaman landing SEBELUM aksi.
+"""Prestate verifier — run a template's `verify` on the landing page BEFORE any action.
 
-Kenapa: untuk `verify: {js: ...}` runner TIDAK memakai baseline (`before`), jadi
-template yang JS-nya sudah mengembalikan 'claimed' di halaman awal bisa menutup
-kartu tanpa satu langkah pun berhasil. Terbukti live 7 Des: `citizens-wl-check`
-→ verified di landing.
+Why: for `verify: {js: ...}` the runner does NOT use a baseline (`before`), so
+a template whose JS already returns 'claimed' on the initial page can close
+a card without a single successful step. Proven live on 7 Dec: `citizens-wl-check`
+→ verified on the landing page.
 
-Dipakai hat-validate.py sebagai cek deterministik (nol LLM).
-Output: satu baris JSON {"state": "...", "reason": "..."} — state dari aa.quest.verify.
+Used by hat-validate.py as a deterministic check (zero LLM).
+Output: one JSON line {"state": "...", "reason": "..."} — state comes from aa.quest.verify.
 
-Pakai:
+Usage:
   <aa-venv-python> hat-prestate.py --template <yaml> [--url URL] [--identity LABEL]
 """
 import argparse
@@ -37,8 +37,8 @@ async def run(args) -> dict:
                        chain="sepolia", headless=True) as b:
         await b.goto(url)
         v = await verify.check(b, q)
-        # Teks halaman untuk deteksi "halaman terminal" (form ditutup). HTML awal
-        # SPA tidak memuat teks ini — halaman dirender React (Uncommons 8 Des).
+        # Page text for "terminal page" detection (form closed). The SPA's initial
+        # HTML does not contain this text — the page is rendered by React (Uncommons, 8 Dec).
         try:
             text = (await b.page.evaluate("document.body.innerText")) or ""
         except Exception:  # noqa: BLE001
@@ -57,7 +57,7 @@ def main() -> int:
     a = ap.parse_args()
     try:
         print(json.dumps(asyncio.run(run(a)), ensure_ascii=False))
-    except Exception as e:  # noqa: BLE001 — validator memperlakukan ini "tidak terperiksa"
+    except Exception as e:  # noqa: BLE001 — the validator treats this as "not checked"
         print(json.dumps({"state": "error", "reason": f"{type(e).__name__}: {e}"[:200]}, ensure_ascii=False))
         return 1
     return 0

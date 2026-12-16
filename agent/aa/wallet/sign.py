@@ -76,11 +76,11 @@ def personal(identity_id: str, label: str, message: str, origin: str = "",
                "message": message, "origin": host}
     gate, reasons = policy.needs_gate("sign_text", identity_id=identity_id)
     if gate and broadcast_gate:
-        gates.require("sign_text", f"Sign message di {host or 'CLI'} ({summary['chars']} chars)\n{message[:280]}", payload)
+        gates.require("sign_text", f"Sign message at {host or 'CLI'} ({summary['chars']} chars)\n{message[:280]}", payload)
 
-    # Mode WM: kunci ada di keystore Foundry, jadi tanda tangan harus lewat
-    # wm_bridge. Tanpa cabang ini vault menolak (benar) tapi CLI jadi mati
-    # total — blokir bukan pengalihan.
+    # WM mode: the key lives in the Foundry keystore, so signing must go through
+    # wm_bridge. Without this branch the vault refuses (correctly) but the CLI dies
+    # completely — blocking is not redirecting.
     if vault.wm_mode():
         from ..browser import wm_bridge
         out = wm_bridge.personal_sign(message)

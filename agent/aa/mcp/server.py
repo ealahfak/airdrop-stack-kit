@@ -115,8 +115,8 @@ def dispatch(name: str, a: dict) -> dict:
     if name == "aa_session_detect":
         from .. import session
 
-        # MCP handler sinkron: detect(live=True) aman di sini karena tidak ada
-        # event loop aktif (detect() menolak jalan di dalam loop).
+        # Synchronous MCP handler: detect(live=True) is safe here because no event
+        # loop is active (detect() refuses to run inside a loop).
         return session.detect(a["identity"], live=bool(a.get("live")),
                               platforms=a.get("platforms"))
     if name == "aa_session_warm":

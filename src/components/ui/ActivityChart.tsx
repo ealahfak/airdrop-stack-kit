@@ -1,4 +1,4 @@
-/** Grafik garis mini per hari — port v1 ActivityChart. Pure SVG, nol lib. */
+/** Mini per-day line chart — v1 ActivityChart port. Pure SVG, zero libs. */
 "use client";
 import { useId } from "react";
 
@@ -79,7 +79,7 @@ export default function ActivityChart({
             <stop offset="100%" stopColor={color} stopOpacity="0" />
           </linearGradient>
         </defs>
-        {/* garis nol saja — gridline 25/50/75% dulu tidak mewakili nilai apa pun */}
+        {/* zero line only — the old 25/50/75% gridlines represented no value at all */}
         <line x1={PAD} x2={100 - PAD} y1={H} y2={H} stroke="var(--color-line)" strokeWidth="0.3" />
         <path d={area} fill={`url(#${gid})`} />
         <path d={line} fill="none" stroke={color} strokeWidth="1.2" strokeLinecap="round" />

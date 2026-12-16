@@ -1,13 +1,14 @@
 #!/usr/bin/python3
-"""Prune screenshot bukti aa yang sudah tua — ARSIP dulu, baru hapus.
+"""Prune old aa proof screenshots — ARCHIVE first, delete later.
 
-`~/.airdrop-agent/proofs` tumbuh tanpa batas (801 file / 163 MB pada 3 Des 2026).
-Skrip ini memindahkan PNG yang lebih tua dari `--days` ke satu tar.gz bertanggal,
-memverifikasi isi arsip bisa dibaca, baru menghapus aslinya. Default = dry-run.
+`~/.airdrop-agent/proofs` grows without bound (801 files / 163 MB on 3 Dec 2026).
+This script moves PNGs older than `--days` into a single dated tar.gz,
+verifies the archive contents are readable, and only then deletes the originals.
+Default = dry-run.
 
-Pakai:
-  scripts/prune-proofs.py                # lihat rencana
-  scripts/prune-proofs.py --apply        # arsipkan + hapus
+Usage:
+  scripts/prune-proofs.py                # see the plan
+  scripts/prune-proofs.py --apply        # archive + delete
   scripts/prune-proofs.py --days 3 --apply
 """
 import argparse
@@ -36,12 +37,12 @@ def main() -> int:
     old = sorted(p for p in PROOF_DIR.glob("*.png") if p.stat().st_mtime < cutoff)
     total = list(PROOF_DIR.glob("*.png"))
     bytes_old = sum(p.stat().st_size for p in old)
-    print(f"proof total={len(total)} · lebih tua dari {a.days} hari={len(old)} ({human(bytes_old)})")
+    print(f"proof total={len(total)} · older than {a.days} days={len(old)} ({human(bytes_old)})")
     if not old:
-        print("tidak ada yang perlu diarsipkan")
+        print("nothing to archive")
         return 0
     if not a.apply:
-        print("dry-run — tambah --apply untuk arsip+hapus")
+        print("dry-run — add --apply to archive+delete")
         for p in old[:5]:
             print("  ", time.strftime("%Y-%m-%d", time.localtime(p.stat().st_mtime)), p.name)
         return 0
@@ -52,21 +53,21 @@ def main() -> int:
         for p in old:
             tf.add(p, arcname=p.name)
 
-    # Verifikasi: arsip harus memuat SEMUA nama sebelum aslinya dihapus.
+    # Verify: the archive must contain EVERY name before the originals are deleted.
     with tarfile.open(out, "r:gz") as tf:
         names = {m.name for m in tf.getmembers() if m.isfile()}
     missing = [p.name for p in old if p.name not in names]
     if missing:
-        print(f"BATAL: {len(missing)} file tidak masuk arsip, asli TIDAK dihapus", file=sys.stderr)
+        print(f"CANCELLED: {len(missing)} files missing from the archive, originals NOT deleted", file=sys.stderr)
         return 1
     if not zipfile_ok(out):
-        print("BATAL: arsip korup, asli TIDAK dihapus", file=sys.stderr)
+        print("CANCELLED: corrupt archive, originals NOT deleted", file=sys.stderr)
         return 1
 
     for p in old:
         p.unlink()
-    print(f"diarsipkan {len(old)} file ({human(bytes_old)}) → {out}")
-    print(f"sisa proof: {len(list(PROOF_DIR.glob('*.png')))} file")
+    print(f"archived {len(old)} files ({human(bytes_old)}) → {out}")
+    print(f"proofs left: {len(list(PROOF_DIR.glob('*.png')))} files")
     return 0
 
 

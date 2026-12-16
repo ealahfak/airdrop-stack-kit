@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Lesson memory AA — extract (LLM) / retrieve (lokal). Lihat
+"""AA lesson memory — extract (LLM) / retrieve (local). See
 docs/RANCANGAN-lesson-memory-20261208.md.
 
 Store: ~/.airdrop-agent/lessons.jsonl (override HAT_LESSON_FILE).
-Kill switch: HAT_LESSON=0 -> extract/retrieve langsung exit 0, nol jaringan.
+Kill switch: HAT_LESSON=0 -> extract/retrieve exit 0 immediately, zero network.
 
-Exit code: 0 = sukses/abaikan, !=0 = gagal (caller hook mengabaikan).
+Exit code: 0 = success/ignored, !=0 = failed (the caller hook ignores it).
 """
 import argparse
 import datetime as dt
@@ -28,7 +28,7 @@ TTL_DAYS = 90
 QUOTA_DAY = 20
 MAX_KB = 2.5
 BLOCK_CHARS = 900
-MIN_CONF = 0.3  # gate retrieval; grounding tetap wajib (conf 0.4 = plafon tanpa bukti)
+MIN_CONF = 0.3  # retrieval gate; grounding is still mandatory (conf 0.4 = ceiling without proof)
 WALLET_TAGS = {"wallet", "sign", "tx", "transaction", "web3"}
 OUTCOMES = {"done", "failed", "needs_operator"}
 
@@ -96,7 +96,7 @@ def make_id(site, steps):
 # ---------------- store ----------------
 
 def load_store(path=None):
-    """Baris rusak dilewati (reader tidak boleh mati karena 1 baris korup)."""
+    """Broken lines are skipped (a reader must not die over 1 corrupt line)."""
     path = path or STORE
     recs = []
     try:
@@ -117,9 +117,9 @@ def load_store(path=None):
 
 
 def _write_atomic(path, recs):
-    """Tulis atomik. Panggil HANYA dari dalam lock `path.lock`.
-    (Lock di file data tidak dipakai: rename mengganti inode, jadi penulis kedua
-    yang sudah membuka fd lama tidak melihat baris baru.)"""
+    """Atomic write. Call ONLY from inside the `path.lock` lock.
+    (A lock on the data file itself is not used: rename swaps the inode, so a second
+    writer that already opened the old fd would not see the new lines.)"""
     d = os.path.dirname(path) or "."
     os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".lessons-")
@@ -141,8 +141,8 @@ def _prune(recs, now):
 # ---------------- grounding ----------------
 
 def grounding(evidence, proof):
-    """evidence valid = step ada di proof DAN snippet (<=60 char, lowercase)
-    benar-benar substring JSON step itu. Kembalikan (evid_valid, grounded)."""
+    """valid evidence = the step exists in proof AND the snippet (<=60 chars, lowercase)
+    really is a substring of that step's JSON. Return (evid_valid, grounded)."""
     ok = []
     for ev in (evidence or [])[:8]:
         if not isinstance(ev, dict):
@@ -158,7 +158,7 @@ def grounding(evidence, proof):
 # ---------------- ingest ----------------
 
 def ingest(raw, proof=None, path=None, now=None, force=False):
-    """Validasi + scrub + grounding + upsert. Return status:
+    """Validate + scrub + grounding + upsert. Return status:
     added | updated | dup | skip_quota | invalid."""
     path = path or STORE
     now = now or now_utc()
@@ -177,7 +177,7 @@ def ingest(raw, proof=None, path=None, now=None, force=False):
         conf = 0.0
     conf = max(0.0, min(1.0, conf))
     if not grounded:
-        conf = min(conf, 0.4)  # saran tanpa bukti, tidak masuk retrieval
+        conf = min(conf, 0.4)  # advice without proof does not enter retrieval
 
     rec = {
         "v": 1,
@@ -221,7 +221,7 @@ def ingest(raw, proof=None, path=None, now=None, force=False):
                 if not force and _today_count(recs, now) >= QUOTA_DAY:
                     return "skip_quota"
                 recs.append(rec)
-            # prune SESUDAH mutasi: kalau tidak, file bisa MAX+1 selama satu siklus
+            # prune AFTER mutating: otherwise the file can sit at MAX+1 for one cycle
             _write_atomic(path, _prune(recs, now))
             return status
         finally:
@@ -249,7 +249,7 @@ def retrieve(recs, host, tags, limit=3, now=None):
         if WALLET_TAGS & {t.lower() for t in r.get("tags") or []}:
             continue
         overlap = len(qtags & {t.lower() for t in r.get("tags") or []})
-        if r.get("site") != host and overlap < 2:  # A9: domain mirip jangan ikut
+        if r.get("site") != host and overlap < 2:  # A9: lookalike domains must not match
             continue
         score = (10 if r.get("site") == host else 0) + 2 * overlap
         if any(t in (r.get("pattern") or "").lower() for t in qtags):
@@ -349,8 +349,8 @@ PROOF (index = step):
 {proof}
 """
 
-# status aa -> outcome lesson. `unverified` = langkah jalan tapi verify tak
-# konklusif; diperlakukan done supaya lesson langkahnya tetap terpakai.
+# aa status -> lesson outcome. `unverified` = the steps ran but verify was not
+# conclusive; treated as done so its step lesson still gets used.
 STATUS_MAP = {"done": "done", "verified": "done", "unverified": "done",
               "failed": "failed", "killed": "failed", "needs_operator": "needs_operator"}
 
@@ -362,7 +362,7 @@ def cmd_extract(a):
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT id, quest_id, status, proof, started_at FROM runs WHERE id=?", (a.run,)).fetchone()
     if not row:
-        print(f"run {a.run} tidak ada", file=sys.stderr)
+        print(f"run {a.run} does not exist", file=sys.stderr)
         return 1
     try:
         proof_all = json.loads(row["proof"] or "[]")
@@ -385,10 +385,10 @@ def cmd_extract(a):
         or norm_site(m_url.group(1) if m_url else "") \
         or norm_site(p0.get("url", ""))
     if not host:
-        print("host tidak terdeteksi", file=sys.stderr)
+        print("host not detected", file=sys.stderr)
         return 1
 
-    # replace, bukan .format: prompt memuat literal {..} JSON
+    # replace, not .format: the prompt contains literal {..} JSON
     prompt = (PROMPT_OK if outcome == "done" else PROMPT_FAIL)
     prompt = prompt.replace("{tpl}", tpl or "(tidak ada)").replace(
         "{proof}", json.dumps(proof, ensure_ascii=False)[:3500])
@@ -404,11 +404,11 @@ def cmd_extract(a):
                                [{"role": "user", "content": prompt}],
                                max_tokens=900, timeout=90, errors=errs)
     if not txt:
-        print("llm gagal: " + "; ".join(f"{a_}:{b}" for a_, b in errs[:3]), file=sys.stderr)
+        print("llm failed: " + "; ".join(f"{a_}:{b}" for a_, b in errs[:3]), file=sys.stderr)
         return 1
     data = parse_llm_json(txt)
     if not data:
-        print("json tidak valid — dibuang", file=sys.stderr)
+        print("invalid json — dropped", file=sys.stderr)
         return 1
     data.update({
         "site": data.get("site") or host,

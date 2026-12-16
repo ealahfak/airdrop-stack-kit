@@ -6,16 +6,16 @@ import { AA_HOME, AA_BIN } from "@/lib/aaHome";
 
 const execFileP = promisify(execFile);
 
-// F3 — jalan kan satu `aa autopilot tick` (manual) dari tombol "tick sekarang".
-// GUARD mode_state: hanya jalan kalau mode=auto (cron aa-autopilot.sh pakai guard
-// yang sama; route ini mencegah tombol manual dipakai di luar mode auto).
+// F3 — run one `aa autopilot tick` (manual) from the "tick now" button.
+// mode_state GUARD: only runs when mode=auto (the aa-autopilot.sh cron uses the same
+// guard; this route prevents the manual button from working outside auto mode).
 function mode(): string {
   return (db.prepare("SELECT value FROM settings WHERE key='agent_mode'").get() as { value?: string } | undefined)?.value ?? "standby";
 }
 
 export async function POST() {
   if (mode() !== "auto") {
-    return NextResponse.json({ ok: false, error: "mode bukan auto — nyalakan Auto Pilot dulu" }, { status: 409 });
+    return NextResponse.json({ ok: false, error: "mode is not auto — enable Auto Pilot first" }, { status: 409 });
   }
   try {
     const { stdout, stderr } = await execFileP(AA_BIN, ["autopilot", "tick"], {
@@ -32,7 +32,7 @@ export async function POST() {
     }
     return NextResponse.json({ ok: true, run: data ?? { raw: raw.slice(0, 300) } });
   } catch (e: any) {
-    const err = (e.message || "tick gagal").slice(0, 300);
+    const err = (e.message || "tick failed").slice(0, 300);
     return NextResponse.json({ ok: false, error: err, raw: ((e.stdout || e.stderr) as string | undefined)?.slice(0, 300) ?? "" }, { status: 500 });
   }
 }

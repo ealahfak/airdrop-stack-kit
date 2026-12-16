@@ -143,8 +143,8 @@ def llm(prompt: str, system: str = "", max_tokens: int = 220, temperature: float
                                     "messages": ([{"role": "system", "content": system}] if system else [])
                                     + [{"role": "user", "content": prompt}]})
             r.raise_for_status()
-            # provider-d (dan beberapa gateway) menempelkan marker SSE `data: [DONE]` di belakang
-            # body — json.loads mentahnya gagal (dua objek JSON berurutan). Potong dulu.
+            # provider-d (and some gateways) append an SSE `data: [DONE]` marker to the
+            # body — a raw json.loads fails on it (two JSON objects in a row). Cut it off first.
             body = r.text
             if "data: [DONE]" in body:
                 body = body.split("data: [DONE]")[0]
@@ -196,10 +196,10 @@ def craft(identity_id: str, channel: str, persona_name: str | None = None, kind:
     prompt = ("Recent chat:\n" + "\n".join(f"- {c}" for c in ctx[-8:]) +
               f"\n\nYour task: {instruction or kind}. Topic hint: {topic or topic_hint(p)}.\n"
               "Write only the message text.")
-    # provider-d bersifat reasoning: content baru keluar setelah thinking selesai.
-    # max_tokens <~500 => finish_reason=length, content kosong (butuh ~240+ token thinking).
+    # provider-d is a reasoning model: content only appears once thinking finishes.
+    # max_tokens <~500 => finish_reason=length with empty content (it needs ~240+ thinking tokens).
     text = ""
-    if func_on("chat"):   # AA_LLM_CHAT=0 -> pakai engine offline
+    if func_on("chat"):   # AA_LLM_CHAT=0 -> use the offline engine
         text = (llm(prompt, system, max_tokens=max(1024, int(p.get("max_chars", 180)))) or "").strip().strip('"')
 
     if not text or len(text) < 3:

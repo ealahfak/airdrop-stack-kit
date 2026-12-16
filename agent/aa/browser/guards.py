@@ -20,29 +20,29 @@ from . import wallet_perms
 
 log = get_logger("bridge")
 
-# WM-1 bridge: AA_WALLET_MODE=wm → sign/tx jalan lewat wrapper wallet-management
-# (kunci tetap di keystore Foundry), BUKAN vault aa. Connect guard + policy aa
-# tetap jalan DI ATAS wrapper — dua lapis, bukan pengganti.
+# WM-1 bridge: AA_WALLET_MODE=wm → signing/tx goes through the wallet-management wrapper
+# (keys stay in the Foundry keystore), NOT the aa vault. The aa connect guard + policy
+# still run ON TOP of the wrapper — two layers, not a replacement.
 _os = __import__("os")
 _WM_ENV = _os.environ.get("AA_WALLET_MODE", "wm").strip().lower()
-# Default = wm (keystore Foundry). Matikan eksplisit: AA_WALLET_MODE=internal|aa|vault|off|0|false.
-# Sumber kebenaran tunggal ada di vault.wm_mode() supaya jalur browser dan jalur
-# CLI (`aa sign`, `aa wallet send`) tidak bisa berbeda pendapat soal mode.
+# Default = wm (Foundry keystore). Turn it off explicitly: AA_WALLET_MODE=internal|aa|vault|off|0|false.
+# The single source of truth is vault.wm_mode() so the browser path and the
+# CLI path (`aa sign`, `aa wallet send`) can never disagree about the mode.
 #
-# FAIL-CLOSED. Dulu `vault.wm_mode() and os.path.exists(WM)` — kalau wrapper
-# wallet-management hilang/berpindah path, WM_MODE diam-diam jadi False dan semua
-# jalur jatuh ke burner vault aa tanpa satu pun peringatan. Burner itu tidak boleh
-# dipakai untuk kerja nyata (aturan operator: wallet hanya lewat wallet-management),
-# jadi keadaannya harus BERISIK dan MENOLAK, bukan turun diam-diam.
+# FAIL-CLOSED. It used to be `vault.wm_mode() and os.path.exists(WM)` — when the
+# wallet-management wrapper was missing or moved path, WM_MODE silently became False and
+# every path fell back to the aa vault burner with no warning at all. That burner must not
+# be used for real work (operator rule: wallets go through wallet-management only),
+# so the condition must be LOUD and REFUSING, not a silent downgrade.
 _WM_REQ = vault.wm_mode()
 WM_MODE = _WM_REQ and _os.path.exists(wm_bridge.WM)
 if _WM_REQ and not WM_MODE:
     raise SystemExit(
-        "guards: AA_WALLET_MODE meminta jalur wallet-management, tapi wrapper tidak ada:\n"
+        "guards: AA_WALLET_MODE asks for the wallet-management path, but the wrapper is missing:\n"
         f"  {wm_bridge.WM}\n"
-        "  Menolak jalan — fallback ke burner vault aa DINONAKTIFKAN (aturan operator:\n"
-        "  wallet hanya lewat wallet-management).\n"
-        "  Perbaiki path wrapper, atau matikan jalur WM eksplisit bila memang mau vault aa:\n"
+        "  Refusing to run — fallback to the aa vault burner is DISABLED (operator rule:\n"
+        "  wallets go through wallet-management only).\n"
+        "  Fix the wrapper path, or turn the WM path off explicitly if you really want the aa vault:\n"
         "  AA_WALLET_MODE=internal"
     )
 
@@ -60,11 +60,11 @@ class WalletBridge:
         if self._label:
             return self._label
         if WM_MODE:
-            # Mode WM: label yang sah adalah label wallet-management, bukan baris
-            # tabel `wallets` aa (yang di mode WM hanya berisi burner terarsip).
-            # Tanpa cabang ini, quest/deploy gagal "identity has no EVM wallet"
-            # walau wallet WM jelas ada — bug yang sama pernah diperbaiki di
-            # testnet/deploy.py tapi terlewat di sini.
+            # WM mode: the valid label is the wallet-management label, not a row in the
+            # aa `wallets` table (which in WM mode only holds archived burners).
+            # Without this branch, quest/deploy fails with "identity has no EVM wallet"
+            # even though the WM wallet clearly exists — the same bug was once fixed in
+            # testnet/deploy.py but missed here.
             self._label = wm_bridge.WM_LABEL
             return self._label
         ws = db.wallets(self.identity_id, "evm")
@@ -89,7 +89,7 @@ class WalletBridge:
             try:
                 return wm_bridge.sol_address()
             except Exception as e:  # noqa: BLE001
-                log.warning("wm solana address gagal (%s) — fallback kosong", e)
+                log.warning("wm solana address failed (%s) — empty fallback", e)
                 return ""
         ws = db.wallets(self.identity_id, "sol")
         return ws[0]["address"] if ws else ""
@@ -155,16 +155,16 @@ class WalletBridge:
         payload = {"_kind": "connect", "identity_id": self.identity_id, "origin": origin}
         if gates.consume(payload):
             policy.allow_domain(origin)
-            policy.origin_trust(origin)  # ACC sekali per origin, walau TLD verdict warn
+            policy.origin_trust(origin)  # one ACC per origin, even when the TLD verdict is warn
             return False
         return True
 
     def _evm_sync(self, origin: str, method: str, params: list) -> dict:
         if method == "eth_accounts":
-            # Izin per-origin (wallet_perms): situs yang loginnya client-side (wagmi
-            # menyimpan wagmi.store, nol cookie — kartu #20) memanggil eth_accounts
-            # saat reload. Tanpa izin tersimpan jawabannya [] → situs logout dan
-            # "connect tidak durabel" padahal wallet-nya sama.
+            # Per-origin permission (wallet_perms): sites that log in client-side (wagmi
+            # stores wagmi.store, zero cookies — card #20) call eth_accounts
+            # on reload. With no stored permission the answer is [] → the site logs out and
+            # "connect is not durable" even though the wallet is the same.
             return {"result": [self.address]} if wallet_perms.has(self.identity_id, origin) else {"result": []}
         if method in ("eth_chainId", "net_version"):
             cid = int(chains.cfg(self.chain)["chain_id"])
@@ -174,30 +174,30 @@ class WalletBridge:
         if method in ("wallet_requestPermissions", "eth_requestAccounts"):
             v = self._guard(origin)
             if self._needs_connect_gate(origin, v):
-                gates.require("connect", f"Connect wallet {self.address} ke {origin} "
+                gates.require("connect", f"Connect wallet {self.address} to {origin} "
                                          f"(scam_check={v['verdict']}: {'; '.join(v['reasons']) or 'clean'})",
                               {"_kind": "connect", "identity_id": self.identity_id, "origin": origin})
-            # Gate lolos (atau origin sudah trusted) = izin tersimpan per origin.
-            # Inilah yang membuat reload situs client-side login tidak logout.
+            # Gate passed (or origin already trusted) = permission stored per origin.
+            # This is what keeps a client-side-login site from logging out on reload.
             wallet_perms.grant(self.identity_id, origin, self.address)
             return {"result": [self.address]}
         if method == "wallet_addEthereumChain":
-            # F6: situs meminta jaringan baru (mis. LitVM 4441). Validasi + tulis overlay
-            # wallet-management (RPC check, tolak mainnet) lalu merge ke policy runtime,
-            # supaya switch/sign di proses yang sama langsung mengenalinya.
+            # F6: the site requests a new chain (e.g. LitVM 4441). Validate + write the
+            # wallet-management overlay (RPC check, reject mainnet) then merge it into the
+            # runtime policy, so a switch/sign in the same process recognises it right away.
             from . import chain_add
             spec = (params or [{}])[0]
-            # F-01 (audit 14 Des): origin drainer check WAJIB sebelum chain didaftarkan.
-            # Dulu jalur ini lolos tanpa _guard → situs jahat bisa menyuntik metadata
-            # chain dan menandai chain mainnet sebagai testnet.
+            # F-01 (audit 14 Dec): the origin drainer check is MANDATORY before a chain is
+            # registered. This path used to run without _guard → a malicious site could inject
+            # chain metadata and mark a mainnet chain as testnet.
             self._guard(origin)
             try:
                 out = chain_add.wallet_add_chain(spec)
             except chain_add.ChainAddError as e:
-                raise Denied(f"add chain ditolak: {e}")
+                raise Denied(f"add chain rejected: {e}")
             self.chain = out["key"]
             self.b.chain = out["key"]
-            db.event("chain", f"dApp menambah chain {out['key']} ({out['chainId']})", self.identity_id)
+            db.event("chain", f"dApp added chain {out['key']} ({out['chainId']})", self.identity_id)
             return {"result": None, "chainId": out["chainId"]}
         if method == "wallet_switchEthereumChain":
             want = int(params[0]["chainId"], 16) if params else 0
@@ -212,20 +212,20 @@ class WalletBridge:
         if method == "personal_sign":
             msg = params[0]
             text = _decode_hex(msg)
-            # Cabang WM dulu melewati SEMUA penjagaan yang jalur burner punya:
-            # scam_check, allowlist origin, dan gate ACC. Artinya situs drainer
-            # yang belum di-allowlist bisa minta tanda tangan tanpa satu pun
-            # pemeriksaan — lebih lemah dari jalur burner. Sekarang disamakan.
+            # The WM branch used to skip EVERY guard the burner path has:
+            # scam_check, origin allowlist, and the ACC gate. That meant a drainer site
+            # that was not allowlisted could request a signature with zero
+            # checks — weaker than the burner path. Now they are aligned.
             v = self._guard(origin)
             if self._needs_connect_gate(origin, v):
-                gates.require("connect", f"Connect wallet {self.address} ke {origin} "
+                gates.require("connect", f"Connect wallet {self.address} to {origin} "
                                          f"(scam_check={v['verdict']}: {'; '.join(v['reasons']) or 'clean'})",
                               {"_kind": "connect", "identity_id": self.identity_id, "origin": origin})
             summary = signer.summarize_message(text)
             gate, _reasons = policy.needs_gate("sign_text", identity_id=self.identity_id)
             if gate:
                 gates.require("sign_text",
-                              f"Sign message di {origin} ({summary['chars']} chars)\n{text[:280]}",
+                              f"Sign message at {origin} ({summary['chars']} chars)\n{text[:280]}",
                               {"_kind": "sign_text", "identity_id": self.identity_id,
                                "label": self.label, "message": text, "origin": origin})
             if WM_MODE:
@@ -236,17 +236,17 @@ class WalletBridge:
             return {"result": out["signature"]}
         if method in ("eth_signTypedData_v4", "eth_signTypedData_v3", "eth_signTypedData"):
             typed = params[1] if len(params) > 1 else params[0]
-            # Sama seperti personal_sign: cabang WM dulu tanpa scam_check/allowlist/ACC.
+            # Same as personal_sign: the WM branch used to run without scam_check/allowlist/ACC.
             v = self._guard(origin)
             if self._needs_connect_gate(origin, v):
-                gates.require("connect", f"Connect wallet {self.address} ke {origin} "
+                gates.require("connect", f"Connect wallet {self.address} to {origin} "
                                          f"(scam_check={v['verdict']}: {'; '.join(v['reasons']) or 'clean'})",
                               {"_kind": "connect", "identity_id": self.identity_id, "origin": origin})
             s = signer.summarize_typed(typed if isinstance(typed, dict) else json.loads(typed))
             mainnet = int(s.get("chain_id") or 1) in (1, 8453, 10, 42161, 137, 56)
             gate, _reasons = policy.needs_gate("sign_typed", risky=s["risky"], mainnet=mainnet)
             if gate:
-                detail = (f"Typed data {s['primary']} di {origin} chain={s.get('chain_id')}\n"
+                detail = (f"Typed data {s['primary']} at {origin} chain={s.get('chain_id')}\n"
                           f"fields: {', '.join(s['fields'][:12])}\n"
                           f"value: {json.dumps(s['value_fields'], ensure_ascii=False)[:300]}")
                 gates.require("sign_typed", detail,
@@ -265,30 +265,30 @@ class WalletBridge:
                 raise Denied("contract creation from the page is not supported yet")
             value = int(tx.get("value", "0x0"), 16)
             data = tx.get("data") or tx.get("input") or "0x"
-            # Audit 16 Des (P0 #3): cabang ini dulu TANPA scam_check/allowlist/connect
-            # dan meng-hardcode contract_ok=True, jadi situs drainer bisa minta tx dan
-            # kontrak tak dikenal di testnet lolos tanpa ACC. Sekarang sama dengan
+            # Audit 16 Dec (P0 #3): this branch used to run WITHOUT scam_check/allowlist/connect
+            # and hardcoded contract_ok=True, so a drainer site could request a tx and an
+            # unknown contract on testnet passed without ACC. It now matches
             # personal_sign / typed data.
             v = self._guard(origin)
             if self._needs_connect_gate(origin, v):
-                gates.require("connect", f"Connect wallet {self.address} ke {origin} "
+                gates.require("connect", f"Connect wallet {self.address} to {origin} "
                                          f"(scam_check={v['verdict']}: {'; '.join(v['reasons']) or 'clean'})",
                               {"_kind": "connect", "identity_id": self.identity_id, "origin": origin})
             payload = gates.with_data(
                 {"_kind": "tx", "chain": self.chain, "identity": self.identity_id,
                  "label": self.label, "to": to, "value": str(value)}, data or "0x")
             if WM_MODE:
-                # Gate WAJIB di sini juga: jalur browser sebelumnya memanggil
-                # wm_bridge.send langsung, jadi tx mainnet dari dApp bisa lolos
-                # tanpa ACC operator. Aturan: testnet langsung, mainnet gate.
+                # The gate is MANDATORY here too: the browser path used to call
+                # wm_bridge.send directly, so a mainnet tx from a dApp could pass
+                # without operator ACC. Rule: testnet immediate, mainnet gated.
                 if not gates.consume(payload):
                     want, reasons = policy.needs_gate(
                         "tx", mainnet=not policy.chain(self.chain).get("testnet"),
                         contract_ok=policy.allowlisted_contract(self.chain, to))
                     if want:
                         gates.require(
-                            "tx", f"dApp tx {self.chain} → {to} value {value} dari {self.label}"
-                                  f" (alasan: {'; '.join(reasons)})", payload)
+                            "tx", f"dApp tx {self.chain} → {to} value {value} from {self.label}"
+                                  f" (reason: {'; '.join(reasons)})", payload)
                 out = wm_bridge.send(self.chain, to, value, calldata=data)
                 self._log(kind="tx", origin=origin)
                 return {"result": out["tx"]}
@@ -346,7 +346,7 @@ class WalletBridge:
             try:
                 return wm_bridge.sol_address()
             except Exception as e:  # noqa: BLE001
-                raise Denied(f"wm solana address gagal: {type(e).__name__}: {e}")
+                raise Denied(f"wm solana address failed: {type(e).__name__}: {e}")
         ws = db.wallets(self.identity_id, "sol")
         if not ws:
             raise Denied("identity has no Solana wallet")
@@ -358,7 +358,7 @@ class WalletBridge:
         v = self._guard(origin)
         if method in ("connect", "wallet_requestPermissions", "eth_requestAccounts"):
             if self._needs_connect_gate(origin, v):
-                gates.require("connect", f"Connect Solana wallet {self._sol_addr()} ke {origin} "
+                gates.require("connect", f"Connect Solana wallet {self._sol_addr()} to {origin} "
                                          f"(scam_check={v['verdict']})",
                               {"_kind": "connect", "identity_id": self.identity_id, "origin": origin,
                                "chain_family": "sol"})
@@ -368,21 +368,21 @@ class WalletBridge:
         if method == "signMessage":
             raw = params[0]
             data = bytes(raw) if isinstance(raw, list) else base64.b64decode(raw)
-            # Sama seperti EVM: cabang WM dulu menandatangani pesan arbitrer tanpa
-            # gate apa pun. SiWS login aman, tapi pesan yang sama bisa berupa
-            # persetujuan transaksi/otorisasi — jadi harus lewat ACC juga.
+            # Same as EVM: the WM branch used to sign an arbitrary message with no
+            # gate at all. A SiWS login is safe, but the same message could be a
+            # transaction approval/authorisation — so it must go through ACC too.
             gate, _reasons = policy.needs_gate("sign_text", identity_id=self.identity_id)
             if gate:
                 preview = data.decode("utf-8", "replace")[:280]
                 gates.require("sign_text",
-                              f"Sign Solana message di {origin} ({len(data)} bytes)\n{preview}",
+                              f"Sign Solana message at {origin} ({len(data)} bytes)\n{preview}",
                               {"_kind": "sign_text", "identity_id": self.identity_id,
                                "label": self.label, "message": preview, "origin": origin,
                                "chain_family": "sol"})
             if WM_MODE:
                 out = wm_bridge.sol_sign(data)
                 sig_b58 = out["signature"]
-                # Phantom mengembalikan signature sebagai array byte, bukan base58.
+                # Phantom returns the signature as a byte array, not base58.
                 sig_bytes = _b58decode(sig_b58)
                 return {"result": {"signature": list(sig_bytes), "publicKey": out["address"]}}
             ws = db.wallets(self.identity_id, "sol")
@@ -396,10 +396,9 @@ class WalletBridge:
             tx_bytes = base64.b64decode(raw) if isinstance(raw, str) else bytes(raw)
             from ..wallet import sol as solw
 
-            # Wallet-adapter mengirim transaksi legacy ATAU versioned (MessageV0).
-            # `Transaction.from_bytes` melempar ValueError untuk versioned, jadi
-            # parse harus mencoba keduanya — dulu versioned bikin jalur ini crash
-            # sebelum sempat ditandatangani.
+            # The wallet-adapter sends a legacy OR a versioned transaction (MessageV0).
+            # `Transaction.from_bytes` raises ValueError for versioned, so parsing must
+            # try both — versioned used to crash this path before it could be signed.
             tx = None
             is_versioned = False
             try:
@@ -411,12 +410,12 @@ class WalletBridge:
                     is_versioned = True
                     tx = _v
                 except Exception as e:  # noqa: BLE001
-                    raise Denied(f"solana: transaksi tidak bisa dibaca (legacy/versioned): {e}")
+                    raise Denied(f"solana: transaction cannot be parsed (legacy/versioned): {e}")
 
-            # Penanda tangan HARUS wallet kita. Tanpa cek ini, transaksi yang
-            # dibangun untuk wallet lain tetap ditandatangani dan dibayari kita.
-            # Legacy dan versioned sama-sama menaruh signer di awal account_keys
-            # (header.num_required_signatures menentukan berapa banyak).
+            # The signer MUST be our wallet. Without this check, a transaction
+            # built for another wallet still got signed and paid for by us.
+            # Legacy and versioned both put the signer first in account_keys
+            # (header.num_required_signatures decides how many).
             try:
                 n_sig = int(tx.message.header.num_required_signatures)
                 required = [str(k) for k in tx.message.account_keys[:n_sig]]
@@ -424,12 +423,12 @@ class WalletBridge:
                 required = []
             me = self._sol_addr()
             if required and me not in required:
-                raise Denied(f"solana: wallet {me} bukan penanda tangan transaksi "
-                             f"(penanda tangan: {', '.join(required[:3])}) — tolak")
+                raise Denied(f"solana: wallet {me} is not a signer of the transaction "
+                             f"(signers: {', '.join(required[:3])}) — refusing")
 
-            # Label untuk policy/spend: di mode WM tidak ada baris DB wallet, jadi
-            # pakai label vault. Tanpa ini policy.check_value dipanggil dengan label
-            # kosong dan cap per-label tidak pernah kena.
+            # Label for policy/spend: in WM mode there is no wallet DB row, so use the
+            # vault label. Without this policy.check_value was called with an empty label
+            # and the per-label cap never applied.
             if WM_MODE:
                 wlabel = wm_bridge.sol_label()
                 signer = None
@@ -448,10 +447,10 @@ class WalletBridge:
                                                                      "addresses": [payer]}}])
             if (sim or {}).get("value", {}).get("err"):
                 raise Denied(f"solana simulation failed: {sim['value']['err']}")
-            # Nilai transaksi = selisih saldo pembayar sebelum vs sesudah simulasi.
-            # Akun pembayar HARUS diminta lewat config `accounts.addresses`; tanpa itu
-            # `value.accounts` kosong, post_lamports jatuh ke 0, dan value_est menjadi
-            # seluruh saldo wallet (pernah menolak tx 0.001 SOL karena "14.99 > cap").
+            # Transaction value = the payer's balance delta before vs after simulation.
+            # The payer account MUST be requested via the `accounts.addresses` config; without
+            # it `value.accounts` is empty, post_lamports falls to 0, and value_est becomes
+            # the wallet's whole balance (this once rejected a 0.001 SOL tx as "14.99 > cap").
             sim_accounts = ((sim.get("value") or {}).get("accounts") or [])
             post_lamports = 0
             if sim_accounts:
@@ -464,9 +463,9 @@ class WalletBridge:
             if pre_lamports and post_lamports:
                 value_est = max(0, pre_lamports - post_lamports)
             else:
-                # Simulasi tidak mengembalikan akun (RPC lama / replaceRecentBlockhash):
-                # jangan tebak seluruh saldo — pakai lantai biaya supaya cap tetap
-                # berlaku sebagai pagar minimum, bukan pagar palsu.
+                # The simulation returned no accounts (old RPC / replaceRecentBlockhash):
+                # do not guess the whole balance — use the fee floor so the cap still
+                # acts as a minimum fence instead of a fake one.
                 value_est = 0
             policy.check_value(cfg["name"], wlabel, max(value_est, 5000), 5000, 1)
             payload = gates.with_data(
@@ -474,20 +473,20 @@ class WalletBridge:
                  "label": wlabel, "to": "solana-tx", "value": str(value_est)},
                 base64.b64encode(tx_bytes).decode())
             if not gates.consume(payload):
-                gates.require("tx", f"Solana transaction dari {self._sol_addr()} ({'signAndSend' if method == 'signAndSendTransaction' else 'sign'})", payload)
+                gates.require("tx", f"Solana transaction from {self._sol_addr()} ({'signAndSend' if method == 'signAndSendTransaction' else 'sign'})", payload)
             if WM_MODE:
-                # Signature Solana = Ed25519 atas message.serialize(), jadi lane
-                # message (siws) tidak bisa dipakai. sol_sign_tx.py memegang kunci
-                # di vault dan mengembalikan tx yang sudah ditandatangani.
+                # A Solana signature = Ed25519 over message.serialize(), so the message
+                # lane (siws) cannot be used. sol_sign_tx.py holds the key in the
+                # vault and returns the already-signed tx.
                 out = wm_bridge.sol_sign_transaction(tx_bytes)
                 if out["address"] != self._sol_addr():
-                    raise Denied(f"wm solana sign: alamat penanda tangan {out['address']} "
-                                 f"!= alamat yang di-inject {self._sol_addr()}")
+                    raise Denied(f"wm solana sign: signer address {out['address']} "
+                                 f"!= injected address {self._sol_addr()}")
                 signed = out["signed_b64"]
             else:
                 if is_versioned:
-                    # VersionedTransaction tidak punya .sign(); signature dihitung
-                    # atas bytes(message) lalu transaksi dibangun ulang.
+                    # VersionedTransaction has no .sign(); the signature is computed
+                    # over bytes(message) and the transaction is rebuilt.
                     from solders.transaction import VersionedTransaction as _Vtx
                     _sig = signer.sign_message(bytes(tx.message))
                     signed = base64.b64encode(bytes(_Vtx.populate(tx.message, [_sig]))).decode()
@@ -510,20 +509,20 @@ _SNAKE = {
 
 
 def _b58decode(s: str) -> bytes:
-    """Base58 decode (Bitcoin alphabet) — dipakai untuk signature Solana.
+    """Base58 decode (Bitcoin alphabet) — used for Solana signatures.
 
-    Signature dari siws_sign.py keluar base58; window.solana.signMessage
-    mengembalikan array byte. Decode lokal supaya guards tidak butuh base58
-    sebagai dependency (aa venv punya, tapi jangan bergantung).
+    The signature from siws_sign.py comes out base58; window.solana.signMessage
+    returns a byte array. Decode locally so guards does not need base58
+    as a dependency (the aa venv has it, but do not rely on that).
     """
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     n = 0
     for ch in s:
         idx = alphabet.find(ch)
         if idx < 0:
-            raise ValueError(f"karakter base58 tidak valid: {ch!r}")
+            raise ValueError(f"invalid base58 character: {ch!r}")
         n = n * 58 + idx
-    # leading '1' = byte nol
+    # a leading '1' = a zero byte
     pad = len(s) - len(s.lstrip("1"))
     body = n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b""
     return b"\x00" * pad + body

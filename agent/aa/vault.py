@@ -31,29 +31,28 @@ _CACHE: dict[bytes, bytes] = {}
 
 
 # --------------------------------------------------------------- WM choke point
-# Mode wallet-management (WM) berarti SATU sumber kunci: keystore Foundry lewat
-# wrapper wallet-management. Vault aa tidak boleh lagi menyimpan atau memakai
-# kunci sendiri. Penjagaan dipasang di sini — bukan di tiap modul — karena semua
-# jalur (browser bridge, CLI `aa sign`/`aa wallet send`, MCP) pada akhirnya
-# lewat keempat fungsi di bawah. Sebelum ini WM_MODE hanya hidup di
-# browser/guards.py, sehingga `aa wallet new` + `aa sign` tetap membuat dan
-# memakai burner di luar vault walau AA_WALLET_MODE=wm.
+# wallet-management (WM) mode means ONE source of keys: the Foundry keystore via the
+# wallet-management wrapper. The aa vault may no longer store or use keys of its own.
+# The guard is installed here — not in each module — because every path (browser bridge,
+# CLI `aa sign`/`aa wallet send`, MCP) ultimately goes through the four functions below.
+# Before this WM_MODE only lived in browser/guards.py, so `aa wallet new` + `aa sign`
+# still created and used a burner outside the vault even with AA_WALLET_MODE=wm.
 _WM_OFF = {"internal", "aa", "vault", "off", "0", "false"}
 
 
 def wm_mode() -> bool:
-    """True bila jalur kunci harus dialihkan ke wallet-management."""
+    """True when the key path must be redirected to wallet-management."""
     raw = (config.env("AA_WALLET_MODE") or "").strip().lower()
     return raw not in _WM_OFF
 
 
 def _deny_wm(op: str) -> None:
     raise SystemExit(
-        f"vault: {op} diblokir — AA_WALLET_MODE aktif, kunci hanya boleh lewat "
+        f"vault: {op} blocked — AA_WALLET_MODE is active, keys may only go through "
         f"wallet-management.\n"
-        f"  saldo/alamat/sign/tx : ./vendor/wallet-management/src/wallet\n"
+        f"  balance/address/sign/tx : ./vendor/wallet-management/src/wallet\n"
         f"  non-EVM (SOL/BTC/TON): src/multichain/custodian.py\n"
-        f"  Matikan jalur WM eksplisit bila memang ingin vault aa: AA_WALLET_MODE=internal"
+        f"  Turn the WM path off explicitly if you really want the aa vault: AA_WALLET_MODE=internal"
     )
 
 
@@ -79,12 +78,12 @@ def _kdf(salt: bytes) -> bytes:
 
 
 def _path(kind: str, name: str, ext: str = ".enc") -> Path:
-    # Nama masuk ke path filesystem: tanpa cek ini label `../../x` bisa membaca/menulis
-    # di luar vault (P1 audit 16 Des). tolak path, izinkan label/identity biasa.
+    # The name lands in a filesystem path: without this check a label `../../x` could read/write
+    # outside the vault (P1 audit 16 Dec). Reject paths, allow ordinary labels/identity ids.
     if not name or "/" in name or "\\" in name or ".." in name or "\x00" in name:
-        raise Denied(f"nama vault tidak sah: {name!r} (path/… tidak diizinkan)")
+        raise Denied(f"invalid vault name: {name!r} (paths/… not allowed)")
     if not kind or "/" in kind or ".." in kind:
-        raise Denied(f"jenis vault tidak sah: {kind!r}")
+        raise Denied(f"invalid vault kind: {kind!r}")
     return config.VAULT_DIR / kind / f"{name}{ext}"
 
 
@@ -166,7 +165,7 @@ def drop_address(kind: str, key: str) -> None:
 # ---------- EVM ----------
 def store_evm(key: str, private_key: bytes) -> str:
     if wm_mode():
-        _deny_wm("store_evm (membuat wallet baru)")
+        _deny_wm("store_evm (creating a new wallet)")
     from eth_account import Account
 
     ks = Account.encrypt(private_key, _password())
@@ -189,7 +188,7 @@ def load_evm(key: str):
 # ---------- Solana ----------
 def store_sol(key: str, secret: bytes) -> str:
     if wm_mode():
-        _deny_wm("store_sol (membuat wallet baru)")
+        _deny_wm("store_sol (creating a new wallet)")
     from solders.keypair import Keypair
 
     put("sol", key, secret)

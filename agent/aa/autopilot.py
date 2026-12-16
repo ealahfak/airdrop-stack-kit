@@ -102,10 +102,10 @@ def identity_pool() -> list[dict]:
     for i in db.identities():
         if not ratelimit.in_window(i["id"]):
             continue
-        # Mode WM: wallet nyata = wallet-management (wm_bridge), bukan tabel
-        # `wallets` aa yang HANYA berisi burner terarsip. Tanpa cabang ini
-        # autopilot selalu "no usable identity" (padahal quest/deploy sudah
-        # WM-aware lewat bridge).
+        # WM mode: the real wallet is wallet-management (wm_bridge), not the aa
+        # `wallets` table which ONLY holds an archived burner. Without this branch
+        # autopilot always said "no usable identity" (even though quest/deploy were
+        # already WM-aware through the bridge).
         if vault.wm_mode():
             out.append(i)
         elif db.wallets(i["id"], "evm") or db.wallets(i["id"], "sol"):

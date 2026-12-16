@@ -24,7 +24,7 @@ const fmt = (iso?: string | null) => {
   return d.toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 
-/** Detail 1 kartu — semua data kartu di sini; daftar Peluang tetap ringkas. */
+/** One card's detail — all card data lives here; the Opportunities list stays lean. */
 export default function OppDetail() {
   const router = useRouter();
   const [o, setO] = useState<Opp | null>(null);
@@ -59,7 +59,7 @@ export default function OppDetail() {
       setHasMore(Boolean(r.has_more));
       setNCtx(n);
     } catch {
-      setCtx([]); setCtxNote("gagal memuat konteks");
+      setCtx([]); setCtxNote("failed to load context");
     }
     setBusyCtx(false);
   };
@@ -71,7 +71,7 @@ export default function OppDetail() {
       .catch(() => setRunInfo(null));
   }, [o]);
 
-  if (notFound) return <div className="min-h-dvh bg-base p-6 text-sm text-dim">Kartu nggak ada. <a href="/" className="text-link">← balik</a></div>;
+  if (notFound) return <div className="min-h-dvh bg-base p-6 text-sm text-dim">Card not found. <a href="/" className="text-link">← back</a></div>;
   if (!o) return <div className="min-h-dvh bg-base p-6 text-sm text-dim">memuat…</div>;
 
   const links: string[] = (() => { try { return JSON.parse(o.links_json ?? "[]"); } catch { return []; } })();
@@ -95,7 +95,7 @@ export default function OppDetail() {
           <h2 className="mb-2 text-sm font-semibold">📣 Sumber</h2>
           <p className="font-mono text-[11px] text-dim">
             {src?.chat || o.chat} · pesan #{src?.msg_id ?? o.tg_msg_id ?? "-"} · {fmt(srcDate)}
-            {src && !src.in_archive ? " · (baris arsip sudah terpangkas)" : ""}
+            {src && !src.in_archive ? " · (archive row already trimmed)" : ""}
             {src?.reactions != null ? ` · ♥ ${src.reactions}` : ""}
             {src?.replies != null ? ` · 💬 ${src.replies}` : ""}
           </p>
@@ -103,19 +103,19 @@ export default function OppDetail() {
             {src?.message_link ? (
               <a href={src.message_link} target="_blank" rel="noreferrer"
                 className="inline-flex min-h-9 items-center rounded-lg border border-link/40 bg-link/10 px-3 text-[12px] text-link">
-                Buka pesan ↗
+                Open message ↗
               </a>
-            ) : <span className="text-[11px] text-dim">link pesan tidak tersedia</span>}
+            ) : <span className="text-[11px] text-dim">message link unavailable</span>}
             {src?.group_link ? (
               <a href={src.group_link} target="_blank" rel="noreferrer"
                 className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 text-[12px] text-dim">
-                Buka grup ↗
+                Open group ↗
               </a>
             ) : null}
           </div>
         </section>
 
-        {/* 2. Link kerja */}
+        {/* 2. Work link */}
         <section className="enter rounded-xl border border-line bg-panel p-4">
           <h2 className="mb-2 text-sm font-semibold">Link kerja ({links.length})</h2>
           {links.length === 0 ? <p className="text-xs text-dim">Nol link.</p> : links.map((u, i) => (
@@ -130,12 +130,12 @@ export default function OppDetail() {
           ))}
         </section>
 
-        {/* 3. Instruksi asli */}
+        {/* 3. Original instructions */}
         <section className="enter rounded-xl border border-line bg-panel p-4">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Instruksi asli</h2>
+            <h2 className="text-sm font-semibold">Original instructions</h2>
             <button onClick={() => { navigator.clipboard.writeText(body); sayCopy("teks"); }}
-              className="tap rounded border border-line px-2 py-0.5 text-[10px] text-dim">salin teks</button>
+              className="tap rounded border border-line px-2 py-0.5 text-[10px] text-dim">copy text</button>
           </div>
           <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink/80">
             {body ? splitBodyLinks(body).map((p, i) => p.kind === "url" ? (
@@ -154,12 +154,12 @@ export default function OppDetail() {
             {ctx && ctx.length > 0 && (
               <button onClick={() => loadCtx(Math.min(10, nCtx + 2))} disabled={busyCtx || !hasMore}
                 className="tap rounded border border-line px-2 py-1 text-[10px] text-dim disabled:opacity-40">
-                {busyCtx ? "memuat…" : hasMore ? "muat lebih" : "habis"}
+                {busyCtx ? "memuat…" : hasMore ? "load more" : "habis"}
               </button>
             )}
           </div>
           {ctx === null ? <p className="text-xs text-dim">memuat…</p>
-            : ctx.length === 0 ? <p className="text-xs text-dim">{ctxNote || "konteks tidak tersimpan (retensi 7 hari)"}</p>
+            : ctx.length === 0 ? <p className="text-xs text-dim">{ctxNote || "context not retained (7-day retention)"}</p>
             : (
               <ul className="max-h-[45vh] space-y-1.5 overflow-y-auto pr-1">
                 {ctx.map((m) => (
@@ -168,7 +168,7 @@ export default function OppDetail() {
                     <div className="mb-0.5 flex items-center gap-2 font-mono text-[10px] text-dim">
                       <span>{fmt(m.date)}</span>
                       <span>#{m.msg_id}</span>
-                      {m.is_target && <span className="rounded bg-signal/15 px-1.5 text-signal">kartu ini</span>}
+                      {m.is_target && <span className="rounded bg-signal/15 px-1.5 text-signal">this card</span>}
                       {tgMessageLink(src?.chat ?? o.chat, m.msg_id) && (
                         <a className="ml-auto text-link" href={tgMessageLink(src?.chat ?? o.chat, m.msg_id)}
                           target="_blank" rel="noreferrer">↗</a>
@@ -200,10 +200,10 @@ export default function OppDetail() {
                 ))}
               </div>
             </div>
-          ) : <p className="mt-1 text-[11px] text-dim">belum divalidasi</p>}
+          ) : <p className="mt-1 text-[11px] text-dim">not validated yet</p>}
         </section>
 
-        {/* 6. Aktivitas AA — langkah nyata dari run terakhir (F4) */}
+        {/* 6. AA activity — the actual steps of the last run (F4) */}
         {runInfo?.run && (
           <section className="enter rounded-xl border border-line bg-panel p-4">
             <h2 className="mb-2 text-sm font-semibold">Aktivitas AA</h2>
@@ -211,11 +211,11 @@ export default function OppDetail() {
               run <span className="font-mono text-ink">{runInfo.run.id}</span> ·
               status <span className="font-mono text-ink">{runInfo.run.status}</span>
               {runInfo.run.verdict ? <> · {runInfo.run.verdict}</> : null}
-              {runInfo.run.started_at ? <> · mulai {fmt(runInfo.run.started_at)}</> : null}
+              {runInfo.run.started_at ? <> · started {fmt(runInfo.run.started_at)}</> : null}
             </p>
             {runInfo.run.reason ? <p className="mb-2 text-[11px] text-alert/90">{runInfo.run.reason}</p> : null}
             {runInfo.steps.length === 0 ? (
-              <p className="text-xs text-dim">belum ada langkah tercatat</p>
+              <p className="text-xs text-dim">no steps recorded yet</p>
             ) : (
               <ol className="max-h-[45vh] space-y-1 overflow-y-auto pr-1">
                 {runInfo.steps.slice(-40).map((st) => (

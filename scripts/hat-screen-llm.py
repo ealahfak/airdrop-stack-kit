@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""hat-screen-llm.py — lapisan LLM penyelamat untuk pesan yang digugurkan screener V2.
+"""hat-screen-llm.py — LLM rescue layer for messages the V2 screener dropped.
 
-stdin : JSON {"items":[{"chat","msg_id","text"}]}  (dikirim route /api/cron/poll)
+stdin : JSON {"items":[{"chat","msg_id","text"}]}  (sent by the /api/cron/poll route)
 stdout: JSON {"calls":N,"rescued":N,"results":[{"chat","msg_id","opportunity","tier",
         "name","link","quest_type","reason"}]}
 
-Kenapa ada: V1 memakai 2x vote LLM (news.ts llmEvaluateOpportunity) dan itu yang bikin
-"jarang skip". V2 heuristik murni. Script ini HANYA menilai pesan yang sudah gugur gate —
-bukan mengganti gate, jadi biaya tetap kecil.
+Why it exists: V1 used a 2x LLM vote (news.ts llmEvaluateOpportunity) and that is what made it
+"rarely skip". V2 is pure heuristics. This script ONLY judges messages that already failed the
+gate — it does not replace the gate, so the cost stays small.
 
-Guard: llm_enabled=1, llm_func_screen=1, cap llm_screen_daily_max (default 200 call/hari),
-counter llm_screen_usage_<tanggal>. Gagal/timeout = nol rescue (pipeline poll tidak boleh mati).
+Guard: llm_enabled=1, llm_func_screen=1, cap llm_screen_daily_max (default 200 calls/day),
+counter llm_screen_usage_<date>. Fail/timeout = zero rescues (the poll pipeline must not die).
 """
 import json
 import os
@@ -92,9 +92,9 @@ def main():
     try:
         payload = json.load(sys.stdin)
     except Exception:
-        print(json.dumps({"error": "stdin bukan JSON"}))
+        print(json.dumps({"error": "stdin is not JSON"}))
         return 0
-    items = (payload.get("items") or [])[:25]  # batas atas dari route; dipangkas lagi di bawah
+    items = (payload.get("items") or [])[:25]  # upper bound from the route; trimmed again below
     if not items:
         print(json.dumps({"calls": 0, "rescued": 0, "results": []}))
         return 0
@@ -102,14 +102,14 @@ def main():
     c = sqlite3.connect(DB, timeout=10)
     try:
         if get_setting(c, "llm_enabled", "0") != "1" or get_setting(c, "llm_func_screen", "0") != "1":
-            print(json.dumps({"skipped": "llm_func_screen mati", "calls": 0, "rescued": 0, "results": []}))
+            print(json.dumps({"skipped": "llm_func_screen off", "calls": 0, "rescued": 0, "results": []}))
             return 0
         provider = get_setting(c, "llm_provider", "provider-b")
         model = get_setting(c, "llm_model", "deepseek-v4-flash")
         cap = int(get_setting(c, "llm_screen_daily_max", "200") or 200)
-        # Route memberi 150 s untuk seluruh anak proses. Satu panggilan provider-b
-        # terukur ~20 s (bisa jauh lebih lambat saat dingin), jadi antrean WAJIB
-        # dipangkas + dihentikan oleh tenggat sendiri, bukan dibunuh SIGKILL.
+        # The route gives 150 s for the whole child process. One provider-b call
+        # measures ~20 s (can be far slower when cold), so the queue MUST be
+        # trimmed + stopped by its own deadline, not killed by SIGKILL.
         batch = int(get_setting(c, "llm_screen_batch", "6") or 6)
         deadline = float(get_setting(c, "llm_screen_deadline", "110") or 110)
         ensure_judged(c)
@@ -117,14 +117,14 @@ def main():
         items = [it for it in items if (str(it.get("chat")), int(it.get("msg_id") or 0)) not in seen]
         items = items[:max(1, batch)]
         if not items:
-            print(json.dumps({"skipped": "semua kandidat sudah dinilai", "calls": 0, "rescued": 0, "results": []}))
+            print(json.dumps({"skipped": "all candidates already judged", "calls": 0, "rescued": 0, "results": []}))
             return 0
         day = dt.date.today().isoformat()
         key = f"llm_screen_usage_{day}"
         usage = json.loads(get_setting(c, key, "{}") or "{}")
         used = int(usage.get("calls", 0))
         if used >= cap:
-            print(json.dumps({"skipped": f"cap harian {cap} tercapai", "calls": 0, "rescued": 0, "results": []}))
+            print(json.dumps({"skipped": f"daily cap {cap} reached", "calls": 0, "rescued": 0, "results": []}))
             return 0
 
         from provider_chain import call_llm_chain
@@ -159,7 +159,7 @@ def main():
         if v:
             name = str(v.get("name") or "").strip()[:40]
             link = str(v.get("link") or "").strip()
-            # link fantasi ditolak — hanya yang muncul di teks/URL tersembunyi
+            # invented links are rejected — only what appears in the text/hidden URLs
             if link and link not in text and link not in urls:
                 link = ""
             out.update({

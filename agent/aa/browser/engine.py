@@ -89,20 +89,20 @@ class Browser:
                  headless: bool | None = None, extensions: list[str] | None = None,
                  retium_adapter: bool = False):
         self.identity_id = identity_id
-        # Opt-in adapter untuk situs ber-SDK Retium (whisk.exchange). Lihat
-        # retium_provider.js — tanpa ini halaman membuka popup wallet.retium.org
-        # ber-password yang tidak bisa dipakai akun kita.
+        # Opt-in adapter for sites running the Retium SDK (whisk.exchange). See
+        # retium_provider.js — without it the page opens a wallet.retium.org popup
+        # behind a password our accounts cannot use.
         self.retium_adapter = bool(retium_adapter)
         # One profile per identity keeps every login alive across modules. Set
         # BROWSER_SEPARATE_PROFILES=1 to get the old per-module isolation back.
         self.profile = (profile or "main") if config.env_bool("BROWSER_SEPARATE_PROFILES", False) \
             else config.env("BROWSER_PROFILE", "main")
-        # F-10 (audit 14 Des): bug-nya bukan berbagi profil (itu keputusan sadar
-        # supaya login hidup), tapi membuang `profile=` TANPA suara. Sekarang berisik
-        # supaya pemanggil tidak mengira sedang terisolasi.
+        # F-10 (audit 14 Dec): the bug was not sharing a profile (a deliberate choice
+        # to keep logins alive), but discarding `profile=` SILENTLY. It is loud now so
+        # the caller does not think it is isolated.
         if profile and profile != self.profile:
-            log.warning("profile=%s diabaikan; dipakai %s (set BROWSER_SEPARATE_PROFILES=1 "
-                        "untuk isolasi per modul)", profile, self.profile)
+            log.warning("profile=%s ignored; using %s (set BROWSER_SEPARATE_PROFILES=1 "
+                        "for per-module isolation)", profile, self.profile)
         self.chain = chain
         self.headless = config.env_bool("BROWSER_HEADLESS", True) if headless is None else headless
         self.extension_paths = extensions if extensions is not None else self._default_extensions()
@@ -115,10 +115,10 @@ class Browser:
 
     # ---------- setup ----------
     def _is_solana_chain(self) -> bool:
-        """True kalau sesi ini Solana — menentukan urutan wallet picker.
+        """True when this session is Solana — decides the wallet picker order.
 
-        Chain template bisa "solana", "sol", "solana-devnet", atau "solana-mainnet".
-        Default aa memakai sepolia (EVM), jadi chain kosong/tak dikenal = EVM.
+        A template chain may be "solana", "sol", "solana-devnet", or "solana-mainnet".
+        aa defaults to sepolia (EVM), so an empty/unknown chain = EVM.
         """
         c = (self.chain or "").strip().lower()
         return c.startswith("sol") or c in ("svm", "solana")
@@ -129,8 +129,8 @@ class Browser:
         return ext.paths(self.identity_id) if config.env_bool("BROWSER_USE_EXTENSIONS", False) else []
 
     def _cf_kwargs(self) -> dict:
-        """Kwargs Camoufox. F-11: dulu proxy tidak diteruskan → identitas keluar
-        dengan IP asli padahal jalur Chromium memakai proxy."""
+        """Camoufox kwargs. F-11: the proxy used to be dropped → the identity went out
+        on the real IP while the Chromium path used the proxy."""
         kw = {
             "headless": self.headless,
             "persistent_context": True,
@@ -143,7 +143,7 @@ class Browser:
         return kw
 
     def _proxy_kw(self) -> dict | None:
-        """Objek proxy siap pakai (playwright & camoufox pakai bentuk sama)."""
+        """Ready-to-use proxy object (playwright & camoufox take the same shape)."""
         proxy = self._proxy()
         if not proxy:
             return None
@@ -154,14 +154,14 @@ class Browser:
         return row.get("proxy") or config.env(f"PROXY_{self.identity_id.upper().replace('-', '_')}") \
             or config.env("BROWSER_PROXY")
 
-    # Satu profil browser hanya boleh dipakai satu proses. flock di file → kunci
-    # lepas sendirinya saat proses mati (nol logika stale-pid, pola sama dengan
-    # autopilot.lock). Per identity+profile supaya profil `mail` (email OTP) dan
-    # `default` (quest) tetap bisa jalan bersamaan.
+    # One browser profile may only be used by one process. flock on a file → the lock
+    # releases itself when the process dies (zero stale-pid logic, same pattern as
+    # autopilot.lock). Per identity+profile so the `mail` profile (email OTP) and
+    # `default` (quest) can still run side by side.
     def _lock_path(self) -> Path:
-        # Kunci atas PROFIL FISIK (dir yang benar-benar dipakai Chromium), bukan
-        # label identity: CLI menerjemahkan label -> row id ('id-xxxx'), jadi kunci
-        # berbasis label bisa lolos saat satu jalur pakai label dan jalur lain row id.
+        # Lock on the PHYSICAL PROFILE (the dir Chromium actually uses), not the
+        # identity label: the CLI translates label -> row id ('id-xxxx'), so a label-based
+        # lock slips through when one path uses the label and another the row id.
         d = self._profile_dir()
         safe = f"browser-{d.parent.name}-{d.name}".replace("/", "_").replace(" ", "_")
         return config.HOME / "locks" / (safe + ".lock")
@@ -195,9 +195,9 @@ class Browser:
                     fh.seek(0)
                     holder = (fh.read() or "").strip() or "?"
                     fh.close()
-                    # Dipakai hat-exec untuk melewati kartu tanpa menaikkan streak.
+                    # Used by hat-exec to skip the card without bumping the streak.
                     raise Denied(
-                        f"browser dipakai proses lain (identity {self.identity_id}, "
+                        f"browser is in use by another process (identity {self.identity_id}, "
                         f"profile {self.profile}, pid {holder})") from None
                 time.sleep(1)
         fh.seek(0)
@@ -258,9 +258,9 @@ class Browser:
         await self.close()
 
     async def start(self) -> "Browser":
-        # Kunci profil diambil SEBELUM apa pun dibuka, dan dilepas kalau start gagal
-        # (launch error / engine camoufox tak tersedia) supaya kunci tidak nyangkut
-        # sampai proses mati pada proses berumur panjang (serve/daemon).
+        # The profile lock is taken BEFORE anything is opened, and released when start fails
+        # (launch error / camoufox engine unavailable) so the lock does not stay stuck
+        # until process death in a long-lived process (serve/daemon).
         self._acquire_profile_lock()
         try:
             return await self._start_impl()
@@ -275,13 +275,13 @@ class Browser:
         if config.env("AA_BROWSERS_PATH"):
             os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", config.env("AA_BROWSERS_PATH"))
 
-        # Engine alternatif: Camoufox (Firefox stealth). Khusus quest tanpa wallet
-        # (ekstensi Chrome tidak bisa dimuat di Firefox). Venv wajib punya `camoufox`.
+        # Alternative engine: Camoufox (Firefox stealth). For quests without a wallet
+        # (Chrome extensions cannot load in Firefox). The venv must provide `camoufox`.
         if config.env("AA_BROWSER_ENGINE", "chromium").lower() == "camoufox":
             try:
                 from camoufox.async_api import AsyncCamoufox  # noqa: PLC0415
             except ImportError as e:
-                raise Denied(f"engine camoufox tidak tersedia di venv ini: {e}") from e
+                raise Denied(f"camoufox engine not available in this venv: {e}") from e
             self._cf = AsyncCamoufox(**self._cf_kwargs())
             self._ctx = await self._cf.__aenter__()
             await self._post_start()
@@ -315,7 +315,7 @@ class Browser:
 
 
     async def _post_start(self) -> None:
-        """Setup bersama untuk semua engine (bridge wallet, session, init script)."""
+        """Shared setup for every engine (wallet bridge, session, init script)."""
         from .guards import WalletBridge
 
         self.bridge = WalletBridge(self)
@@ -334,11 +334,11 @@ class Browser:
         await self._ctx.expose_binding("__aaSolana", self.bridge.solana)
         conf = {"address": self.bridge.address, "chainId": hex(int(chains.cfg(self.chain)["chain_id"])),
                 "connected": False, "solAddress": self.bridge.sol_address, "solConnected": False,
-                # Retium SDK (whisk.exchange) memakai popup wallet.retium.org ber-password,
-                # jadi akun kita tidak bisa dipakai lewat jalur itu. Adapter ini menjawab
-                # retium_requestAccounts dengan address EVM kita — opt-in per template
-                # (`wallet: {adapter: retium}`), bukan default, supaya situs yang memang
-                # butuh wallet Retium native tidak berubah perilakunya.
+                # The Retium SDK (whisk.exchange) uses a wallet.retium.org popup behind a
+                # password, so our accounts cannot be used down that path. This adapter answers
+                # retium_requestAccounts with our EVM address — opt-in per template
+                # (`wallet: {adapter: retium}`), not the default, so sites that really
+                # need a native Retium wallet keep their behaviour.
                 "retium": bool(self.retium_adapter)}
         await self._ctx.add_init_script(f"window.__AA_CONF = {json.dumps(conf)};")
         await self._ctx.add_init_script((JS_DIR / "stealth.js").read_text())
@@ -405,8 +405,8 @@ class Browser:
         verdict = scam_check.check_url(url)
         if verdict["verdict"] == "bad" and check_scam:
             if not self.nav_allowed(verdict, host):
-                raise Denied(f"suspect URL diblokir: {host} — {verdict.get('reasons')} "
-                             "(kalau sah: policy.domain_allowlist atau allowlist_domains.txt)")
+                raise Denied(f"suspected URL blocked: {host} — {verdict.get('reasons')} "
+                             "(if legitimate: policy.domain_allowlist or allowlist_domains.txt)")
             log.warning("suspicious URL %s: %s (allowlisted)", host, verdict["reasons"])
         from . import cf
 
@@ -602,13 +602,13 @@ class Browser:
 
     # ---------- wallet helpers ----------
     async def _wait_for_auth_session(self, timeout: float = 12.0) -> dict:
-        """Tunggu sampai dApp benar-benar membuat session login.
+        """Wait until the dApp actually creates a login session.
 
-        `wallet_requestPermissions` + `personal_sign` yang sukses hanya berarti wallet
-        menandatangani; dApp masih harus menukarnya jadi session (cookie atau token).
-        Tanpa cek ini, connect dilaporkan sukses padahal halaman masih anonim dan
-        run berikutnya mengulang dari nol. Sinyal yang dipakai: cookie baru yang
-        namanya mengandung auth/session/token, atau entri localStorage JWT/privy.
+        A successful `wallet_requestPermissions` + `personal_sign` only means the wallet
+        signed; the dApp must still exchange that for a session (cookie or token).
+        Without this check, connect is reported successful while the page is still anonymous
+        and the next run starts from zero. Signals used: a new cookie whose
+        name contains auth/session/token, or a JWT/privy localStorage entry.
         """
         before = set()
         try:
@@ -649,12 +649,12 @@ class Browser:
                 "note": "no auth cookie/localStorage token appeared"}
 
     async def _trusted_click(self, x: float, y: float) -> dict:
-        """Klik pakai mouse event CDP (isTrusted=true).
+        """Click through a CDP mouse event (isTrusted=true).
 
-        Modal Privy/Dynamic/Reown memeriksa isTrusted pada handler kliknya; el.click()
-        dari JS diabaikan tanpa error, jadi rantai connect berhenti di modal tanpa
-        satu pun request ke provider. Mouse event lewat CDP dianggap input pengguna
-        sungguhan dan memicu alur penuh (wallet_requestPermissions -> eth_requestAccounts
+        Privy/Dynamic/Reown modals check isTrusted in their click handler; el.click()
+        from JS is ignored without an error, so the connect chain stalls at the modal with
+        not one request reaching the provider. A mouse event via CDP counts as genuine
+        user input and triggers the full flow (wallet_requestPermissions -> eth_requestAccounts
         -> personal_sign).
         """
         try:
@@ -743,16 +743,16 @@ class Browser:
         return out
 
     async def connect_wallet(self, label: str | None = None) -> dict:
-        """Buka koneksi wallet lewat rantai modal berlapis.
+        """Open the wallet connection through the layered modal chain.
 
-        Banyak dApp memakai 2-3 lapis: tombol "Connect" -> modal "Connect wallet" ->
-        wallet picker (Reown/AppKit) yang mendeteksi bridge kita via EIP-6963 sebagai
-        "MetaMask". Versi lama hanya menangani satu lapis, jadi berhenti di modal kedua
-        dan provider tidak pernah dipanggil (events kosong -> gate tidak terpicu).
+        Many dApps use 2-3 layers: a "Connect" button -> a "Connect wallet" modal ->
+        the wallet picker (Reown/AppKit) that detects our bridge via EIP-6963 as
+        "MetaMask". The old version only handled one layer, so it stalled at the second modal
+        and the provider was never called (events empty -> the gate never fired).
 
-        Klik dilakukan lewat JS dengan prioritas: elemen di dalam modal/dialog dulu,
-        lalu dokumen. Tiap elemen ditandai `data-aa-clicked` supaya tidak diklik dua kali
-        (bug sebelumnya: tombol header "Connect" diklik 4x karena selalu ketemu duluan).
+        Clicks go through JS with a priority order: elements inside a modal/dialog first,
+        then the document. Each element is tagged `data-aa-clicked` so it is not clicked twice
+        (previous bug: the header "Connect" button was clicked 4x because it was always found first).
         """
         if label:
             self.bridge.label = label
@@ -764,7 +764,7 @@ class Browser:
           const containers = Array.from(document.querySelectorAll(
             '[role=dialog], [aria-modal=true], .s2-modal, [class*=modal], [class*=Modal], [class*=dialog]'
           )).filter(isVisible);
-          // kandidat: elemen yang teksnya persis sama (bukan mengandung)
+          // candidates: elements whose text matches exactly (not a substring)
           const pool = [];
           const push = (root, inModal) => {
             root.querySelectorAll('button, a, [role=button], li, div').forEach(el => {
@@ -781,11 +781,11 @@ class Browser:
           push(document, false);
           for (const want of candidates) {
             const w = want.toLowerCase();
-            // 1) di dalam modal, teks persis
+            // 1) inside a modal, exact text
             let hit = pool.find(x => x.inModal && (x.t === w || x.own === w));
-            // 2) di mana pun, teks persis
+            // 2) anywhere, exact text
             if (!hit) hit = pool.find(x => x.t === w || x.own === w);
-            // 3) di dalam modal, teks mengandung
+            // 3) inside a modal, text contains
             if (!hit) hit = pool.find(x => x.inModal && x.t.includes(w));
             if (hit) {
               hit.el.dataset.aaClicked = '1';

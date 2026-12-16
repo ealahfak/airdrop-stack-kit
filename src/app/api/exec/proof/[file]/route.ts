@@ -4,14 +4,14 @@ import path from "path";
 import { Readable } from "stream";
 import { AA_HOME } from "@/lib/aaHome";
 
-// F5b-preview — serve file proof (screenshot aa) dari ~/.airdrop-agent/proofs/.
+// F5b-preview — serve proof files (aa screenshots) from ~/.airdrop-agent/proofs/.
 // Gate auth = proxy.ts (/api/exec/* Bearer/cookie). Nol traversal: basename + .png doang.
 export async function GET(_req: Request, ctx: { params: Promise<{ file: string }> }) {
   const { file } = await ctx.params;
   const dir = path.join(AA_HOME, "proofs");
   const name = path.basename(file);
   if (!/^[A-Za-z0-9._-]+\.png$/.test(name)) {
-    return NextResponse.json({ error: "nama file nggak valid" }, { status: 400 });
+    return NextResponse.json({ error: "invalid filename" }, { status: 400 });
   }
   const full = path.join(dir, name);
   if (!full.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(full)) {

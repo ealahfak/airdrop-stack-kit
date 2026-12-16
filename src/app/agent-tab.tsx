@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
-// Tab AGENT — layar kerja agent airdrop (F5a-preview): state hidup, antrean,
-// aktivitas terakhir, hasil hari ini. Eksekusi sendiri ada di hat-exec (F5b).
+// AGENT tab — the airdrop agent work screen (F5a-preview): live state, queue,
+// latest activity, today's results. Execution itself lives in hat-exec (F5b).
 
 interface Ev { id: number; at: string; kind: string; card: string | null; detail: string | null }
 interface QCard { id: number; name: string; tier: string | null; quest_type: string | null; updated_at: string; lane?: string }
@@ -23,17 +23,17 @@ interface ValState { ok: boolean; busy: { state: "idle" | "running"; id?: number
 
 const STATE_META: Record<ExecStatus["state"], { icon: string; label: string; cls: string }> = {
   off: { icon: "⏸", label: "Executor OFF", cls: "bg-panel2 text-dim" },
-  idle: { icon: "🌿", label: "Siap — nunggu kartu ACC", cls: "bg-moss/15 text-moss" },
-  working: { icon: "⚡", label: "LAGI BEKERJA", cls: "bg-signal/15 text-signal" },
-  parked: { icon: "🅿️", label: "Parkir — gagal beruntun", cls: "bg-alert/15 text-alert" },
+  idle: { icon: "🌿", label: "Ready — waiting for ACC cards", cls: "bg-moss/15 text-moss" },
+  working: { icon: "⚡", label: "WORKING", cls: "bg-signal/15 text-signal" },
+  parked: { icon: "🅿️", label: "Parked — repeated failures", cls: "bg-alert/15 text-alert" },
 };
 
 const KIND_ICON: Record<string, string> = {
   start: "▶️", step: "🔧", done: "✅", fail: "❌", gate: "🔐", park: "🅿️", kill: "🛑", notice: "💬",
 };
 
-/** Maskot agent — SVG inline, nol dependency. Tiga keadaan digerakkan CSS,
- *  bukan JS: idle (napas + kedip), kerja (antena pulse + mata geser). */
+/** Agent mascot — inline SVG, zero dependencies. Three states driven by CSS,
+ *  not JS: idle (breathing + blink), working (antenna pulse + eye shift). */
 function AgentMascot({ working }: { working: boolean }) {
   return (
     <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden
@@ -52,8 +52,8 @@ function AgentMascot({ working }: { working: boolean }) {
   );
 }
 
-/** Timer elapsed — komponen sendiri dengan state sendiri. Kalau tick 1 detik
- *  ditaruh di AgentTab, seluruh tab (285 baris) ikut re-render tiap detik. */
+/** Elapsed timer — its own component with its own state. Keeping the 1-second tick
+ *  inside AgentTab re-renders the whole tab (285 lines) every second. */
 function Elapsed({ at }: { at: string }) {
   const calc = () => Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 1000));
   const [s, setS] = useState(calc);
@@ -74,8 +74,8 @@ function ago(iso: string): string {
   return `${Math.floor(s / 3600)}j lalu`;
 }
 
-// ModeBanner — status mode_state shared (standby|semi|auto|off), sama di tab
-// Semi (sini) & Auto (agent-auto.tsx) & Setelan. Poll 5s, sinkron real-time.
+// ModeBanner — shared mode_state status (standby|semi|auto|off), the same on the
+// Semi (here) & Auto (agent-auto.tsx) & Settings tabs. Polls every 5s, synced live.
 function ModeBanner() {
   const [mode, setMode] = useState<"off" | "standby" | "semi" | "auto">("standby");
   useEffect(() => {
@@ -100,7 +100,7 @@ function ModeBanner() {
   }
   return (
     <div className="flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-2.5 text-sm font-semibold text-dim">
-      🌿 Standby — tidak ada yang berjalan
+      🌿 Standby — nothing is running
     </div>
   );
 }
@@ -112,16 +112,16 @@ export default function AgentTab() {
   const [runOut, setRunOut] = useState("");
   const [sub, setSub] = useState<"kerja" | "analisa">("kerja");
   const [res, setRes] = useState<{ items?: Array<Record<string, unknown>>; queue?: number[] } | null>(null);
-  // H5: hanya hasil yang BARU muncul yang di-pop; render pertama tidak (semua akan menari).
-  // Kenapa state, bukan ref: kelas harus dihitung SAAT render. Ref yang diisi di
-  // useEffect membuat render berikutnya (dipicu tick 2 detik) sudah "melihat" id itu
-  // dan kelasnya hilang sebelum sempat dilukis — terukur: pop = 0 walau item masuk.
+  // H5: only results that JUST appeared pop; the first render does not (everything would dance).
+  // Why state, not ref: the class must be computed DURING render. A ref filled in
+  // useEffect makes the next render (triggered by the 2-second tick) already "see" that id
+  // and the class is gone before it can be painted — measured: pop = 0 even though the item arrived.
   const seenDone = useRef<Set<string>>(new Set());
   const primed = useRef(false);
   const [freshDone, setFreshDone] = useState<string[]>([]);
 
-  // H5: tandai semua hasil yang sudah pernah tampil supaya animasi pop hanya
-  // untuk item baru — bukan seluruh daftar setiap kali poll 10 detik.
+  // H5: mark every result already shown so the pop animation is only
+  // for new items — not the whole list on every 10-second poll.
   useEffect(() => {
     if (!st) return;
     const ids = st.results_today.map((d) => String(d.id));
@@ -155,8 +155,8 @@ export default function AgentTab() {
 
   useEffect(() => { const iv = setInterval(() => setPulse((p) => p + 1), 2000); return () => clearInterval(iv); }, []);
 
-  // Validasi: poll lebih rapat (5 detik) — begitu worker selesai, tombol harus
-  // langsung hidup lagi tanpa operator refresh manual.
+  // Validation: poll more often (5 seconds) — once the worker finishes, the button must
+  // come back alive without a manual refresh.
   useEffect(() => {
     refreshVal();
     const iv = setInterval(refreshVal, 5000);
@@ -164,14 +164,14 @@ export default function AgentTab() {
   }, []);
 
   if (!st) return <div className="enter mt-16 text-center text-dim text-sm">manggil agent…</div>;
-  // Tab Agent hanya lane kartu baru; lane daily punya menunya sendiri (⏱ Daily).
+  // The Agent tab covers the new-card lane only; the daily lane has its own menu (⏱ Daily).
   const qCards = st.queue.filter((c) => c.lane !== "daily");
   const meta = STATE_META[st.state];
   const working = st.state === "working";
 
   return (
     <div className="enter space-y-4">
-      {/* ModeBanner — status mode shared (sama dgn panel Auto & Setelan) */}
+      {/* ModeBanner — shared mode status (same as the Auto & Settings panels) */}
       <ModeBanner />
       {/* ===== PANEL STATE UTAMA ===== */}
       <section className={`relative overflow-hidden rounded-2xl border p-5 transition-colors ${working ? "border-signal/60 bg-signal/5" : "border-line bg-panel"}`}>
@@ -194,13 +194,13 @@ export default function AgentTab() {
             </p>
           </div>
         </div>
-        {/* progress bar harian */}
+        {/* daily progress bar */}
         <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-panel2">
           <div className="h-full rounded-full bg-moss transition-all duration-700"
             style={{ width: `${Math.min(100, (st.done_today / Math.max(1, st.daily_max)) * 100)}%` }} />
         </div>
-        {/* H2: strip "sedang mengerjakan" — dulu selama run (130 detik terukur) layar
-            tidak menunjukkan apa pun, jadi operator tak bisa bedakan hidup vs nyangkut. */}
+        {/* H2: "working on it" strip — during a run (130 seconds measured) the screen used
+            to show nothing, so the operator could not tell alive from stuck. */}
         {working && st.current && (
           <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-signal/40 bg-signal/10 px-3 py-2">
             <AgentMascot working />
@@ -217,7 +217,7 @@ export default function AgentTab() {
         )}
       </section>
 
-      {/* ===== ANTREAN (kartu ACC) ===== */}
+      {/* ===== QUEUE (ACC cards) ===== */}
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">📦 Antrean ({qCards.length} kartu baru)</h3>
@@ -228,19 +228,19 @@ export default function AgentTab() {
               try {
                 const r = await fetch("/api/exec/run-now", { method: "POST" }).then((x) => x.json());
                 setRunOut(r.output || "(sunyi)");
-              } catch { setRunOut("gagal memanggil run-now"); }
+              } catch { setRunOut("failed to call run-now"); }
               setRunning(false);
             }}
             disabled={running}
             className="rounded-lg border border-signal/50 bg-signal/10 px-3 py-2 min-h-9 text-[11px] font-semibold text-signal active:scale-95 disabled:opacity-50">
-            {running ? "⏳ aa jalan…" : "▶ Jalankan sekarang"}
+            {running ? "⏳ aa running…" : "▶ Run now"}
           </button>
         </div>
         {runOut && (
           <pre className="mb-2 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-base p-2 font-mono text-[10px] text-dim">{runOut}</pre>
         )}
         {qCards.length === 0 ? (
-          <p className="py-2 text-xs text-dim">Kosong — ACC kartu di tab Peluang (tombol 🚀 Auto).</p>
+          <p className="py-2 text-xs text-dim">Empty — ACC a card in the Opportunities tab (🚀 Auto button).</p>
         ) : (
           <ul className="space-y-1.5">
             {qCards.map((c, i) => {
@@ -253,31 +253,31 @@ export default function AgentTab() {
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {c.name}
                 </span>
-                {isCur && <span className="shrink-0 rounded bg-signal/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-signal">jalan</span>}
+                {isCur && <span className="shrink-0 rounded bg-signal/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-signal">running</span>}
                 {c.tier && <span className="shrink-0 text-[10px] text-dim">tier {c.tier}</span>}
                 <button onClick={async () => {
-                  if (!confirm(`Batalkan ${c.name} dari antrean eksekusi?\nKartu balik ke Peluang + masuk analisa ulang (F9).`)) return;
+                  if (!confirm(`Remove ${c.name} from the execution queue?\nThe card returns to Opportunities + goes back for re-analysis (F9).`)) return;
                   const r = await fetch("/api/exec/research", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: c.id, action: "cancel" }) }).then((x) => x.json());
                   if (r.ok) { setSub("analisa"); fetch("/api/exec/research").then((x) => x.json()).then((d) => d.ok && setRes(d)).catch(() => {}); }
-                  else alert(r.error ?? "gagal batal");
-                }} className="ml-1 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center px-1 text-[11px] text-alert/80 hover:text-alert">✕ batal</button>
+                  else alert(r.error ?? "cancel failed");
+                }} className="ml-1 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center px-1 text-[11px] text-alert/80 hover:text-alert">✕ cancel</button>
               </li>
               );
             })}
           </ul>
         )}
         <p className="mt-2 text-[10px] leading-relaxed text-dim">
-          🔁 harian = rutin berulang, <b>tanpa batas</b> per hari. Kartu baru dibatasi kuota harian ({st.done_today}/{st.daily_max} terpakai).
+          🔁 daily = recurring routine, <b>no limit</b> per day. New cards are capped by the daily quota ({st.done_today}/{st.daily_max} used).
         </p>
       </section>
 
-      {/* ===== VALIDASI (V1) — kartu `valid` wajib lulus 4 cek sebelum antrean ===== */}
+      {/* ===== VALIDATION (V1) — a `valid` card must pass 4 checks before the queue ===== */}
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">🧪 Validasi ({(val?.cards ?? []).length})</h3>
           <span className="text-[10px] text-dim">{val?.autopush ? "auto → antrean" : "manual → antrean"}</span>
         </div>
-        <p className="mb-3 text-[11px] text-dim">🚀 Auto di Peluang menaruh kartu di sini dulu. Tekan Kerjakan: agent cek template + halaman + wallet. Lulus = tombol Masuk antrean hidup.</p>
+        <p className="mb-3 text-[11px] text-dim">🚀 Auto in Opportunities parks cards here first. Press Work: the agent checks the template + page + wallet. Pass = the Enter queue button goes live.</p>
         {val?.busy.state === "running" && (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-signal/40 bg-signal/10 px-3 py-2">
             <AgentMascot working />
@@ -290,7 +290,7 @@ export default function AgentTab() {
           </div>
         )}
         {!val || val.cards.length === 0 ? (
-          <p className="py-2 text-xs text-dim">Kosong — tekan 🚀 Auto di kartu Peluang.</p>
+          <p className="py-2 text-xs text-dim">Empty — press 🚀 Auto on an Opportunities card.</p>
         ) : (
           <ul className="space-y-2">
             {val.cards.map((c, i) => {
@@ -305,7 +305,7 @@ export default function AgentTab() {
                     {v?.verdict === "ready" && <span className="shrink-0 rounded-full bg-moss/10 px-2 py-0.5 text-[10px] text-moss">✅ ready</span>}
                     {v?.verdict === "blocked" && <span className="shrink-0 rounded-full bg-alert/10 px-2 py-0.5 text-[10px] text-alert">🚫 blocked</span>}
                     {v?.verdict === "no_template" && <span className="shrink-0 rounded-full bg-signal/10 px-2 py-0.5 text-[10px] text-signal">🧩 no template</span>}
-                    {!v && <span className="shrink-0 rounded-full bg-panel px-2 py-0.5 text-[10px] text-dim">belum dicek</span>}
+                    {!v && <span className="shrink-0 rounded-full bg-panel px-2 py-0.5 text-[10px] text-dim">not checked yet</span>}
                   </div>
                   {v?.template && <p className="mt-1 font-mono text-[10px] text-dim">template: {v.template} · {v.ms}ms</p>}
                   {v && (
@@ -329,7 +329,7 @@ export default function AgentTab() {
                         onClick={async () => { setValBusy(true); await valPost({ id: c.id, action: "build" }); setValBusy(false); }}
                         disabled={locked || valBusy}
                         className="min-h-9 rounded border border-violet-400/50 bg-violet-400/10 px-2.5 py-1.5 text-[10px] font-semibold text-violet-300 active:scale-95 disabled:opacity-40">
-                        🤖 Buat template
+                        🤖 Build template
                       </button>
                     )}
                     {v?.verdict === "blocked" && v?.template && (
@@ -344,10 +344,10 @@ export default function AgentTab() {
                       onClick={async () => { await valPost({ id: c.id, action: "promote" }); }}
                       disabled={!ready || locked}
                       className="min-h-9 rounded border border-moss/50 bg-moss/10 px-2.5 py-1.5 text-[10px] font-semibold text-moss active:scale-95 disabled:opacity-40">
-                      Masuk antrean →
+                      Enter queue →
                     </button>
                     <button
-                      onClick={async () => { if (confirm(`Batalkan ${c.name}? Kartu balik ke Peluang.`)) await valPost({ id: c.id, action: "cancel" }); }}
+                      onClick={async () => { if (confirm(`Cancel ${c.name}? The card returns to Opportunities.`)) await valPost({ id: c.id, action: "cancel" }); }}
                       disabled={locked}
                       className="ml-auto rounded border border-alert/40 bg-alert/10 px-2.5 py-1.5 text-[10px] text-alert active:scale-95 disabled:opacity-40">
                       ✕
@@ -360,7 +360,7 @@ export default function AgentTab() {
         )}
       </section>
 
-      {/* ===== KONTROL EXECUTOR (dipindah dari Setelan — F10c) ===== */}
+      {/* ===== EXECUTOR CONTROLS (moved from Settings — F10c) ===== */}
       <section className="rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-dim">⚙️ Executor — airdrop agent</h3>
@@ -374,18 +374,18 @@ export default function AgentTab() {
           const r = await fetch("/api/settings/llm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exec_enabled: v }) }).then((x) => x.json());
           if (r.ok !== false) { refresh(); }
         }} className={`rounded-lg px-4 py-2 text-xs font-semibold active:scale-95 ${st.enabled ? "border border-alert/60 text-alert" : "bg-signal text-base"}`}>
-          {st.enabled ? "Matikan executor" : "Nyalakan executor"}
+          {st.enabled ? "Turn off executor" : "Turn on executor"}
         </button>
       </section>
 
-      {/* ===== GATE BUTUH APPROVAL (P0-2) — kode hanya lewat TG, web cuma ringkasan ===== */}
+      {/* ===== GATE NEEDING APPROVAL (P0-2) — the code goes over TG only, the web shows a summary ===== */}
       {(st.gates ?? []).length > 0 ? (
         <section className="gate-pulse rounded-2xl border border-alert/50 bg-alert/5 p-4">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-alert">🔐 Butuh approval ({(st.gates ?? []).length})</h3>
             <span className="text-[10px] text-dim">executor nunggu</span>
           </div>
-          <p className="mb-3 mt-1 text-[11px] text-dim">Kode approval hanya dikirim ke Telegram (notif bot). Setujui dari sana atau lewat CLI — kode sengaja tidak pernah tampil di web.</p>
+          <p className="mb-3 mt-1 text-[11px] text-dim">The approval code is sent to Telegram only (bot notification). Approve from there or via the CLI — the code deliberately never appears di web.</p>
           <ul className="space-y-2">
             {(st.gates ?? []).map((g) => (
               <li key={g.id} className="rounded-lg border border-line bg-panel2 p-2">
@@ -400,11 +400,11 @@ export default function AgentTab() {
         </section>
       ) : null}
 
-      {/* ===== AKTIVITAS TERAKHIR (event stream) ===== */}
+      {/* ===== LATEST ACTIVITY (event stream) ===== */}
       <section className="rounded-2xl border border-line bg-panel p-4">
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-dim">🧾 Aktivitas terakhir</h3>
         {st.events.length === 0 ? (
-          <p className="py-2 text-xs text-dim">Belum ada aktivitas — mulai jalan pas F5b (cron hat-exec).</p>
+          <p className="py-2 text-xs text-dim">No activity yet — starts running with F5b (hat-exec cron).</p>
         ) : (
           <ul className="space-y-1.5">
             {st.events.slice(0, 10).map((e) => (
@@ -421,7 +421,7 @@ export default function AgentTab() {
         )}
       </section>
 
-      {/* ===== HASIL HARI INI ===== */}
+      {/* ===== TODAY'S RESULTS ===== */}
       {st.results_today.length > 0 && (
         <section className="rounded-2xl border border-moss/30 bg-moss/5 p-4">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-moss">✅ Selesai hari ini ({st.results_today.length})</h3>
@@ -449,7 +449,7 @@ export default function AgentTab() {
         {sub === "analisa" && (
           <>
             {!res?.items?.length ? (
-              <p className="py-2 text-xs text-dim">Belum ada kartu yang dianalisa. Riset otomatis jalan tiap 30m untuk kartu di antrean.</p>
+              <p className="py-2 text-xs text-dim">No cards analysed yet. Research runs automatically every 30m for queued cards.</p>
             ) : (
               <ul className="space-y-2">
                 {res.items.map((it: Record<string, unknown>, i: number) => (
@@ -458,17 +458,17 @@ export default function AgentTab() {
                       <b className="min-w-0 flex-1 truncate font-semibold">{String(it.name)}</b>
                       {it.in_queue ? <span className="rounded-full bg-signal/20 px-2 py-0.5 text-[9px] text-signal">⏳ antri riset</span> : null}
                       {it.rusak ? <span className="rounded-full bg-alert/10 px-2 py-0.5 text-[10px] text-alert">🗑 data riset rusak</span> : null}
-                      {it.belum ? <span className="rounded-full bg-panel2 px-2 py-0.5 text-[9px] text-dim">belum diriset</span> : null}
+                      {it.belum ? <span className="rounded-full bg-panel2 px-2 py-0.5 text-[9px] text-dim">not researched</span> : null}
                       {it.verdict === "layak" && <span className="rounded-full bg-moss/10 px-2 py-0.5 text-[10px] text-moss">✅ layak</span>}
                       {it.verdict === "ragu" && <span className="rounded-full bg-signal/10 px-2 py-0.5 text-[9px] text-dim">⚠️ ragu</span>}
                       {it.verdict === "hindari" && <span className="rounded-full bg-alert/10 px-2 py-0.5 text-[10px] text-alert">🚨 hindari</span>}
                     </div>
                     <div className="mt-1 text-[10px] text-dim">
                       {it.rusak
-                        ? "Data riset korup di DB — tekan 🔄 riset ulang untuk menimpa."
+                        ? "Research data in the DB is corrupt — press 🔄 re-research to overwrite it."
                         : it.belum
-                          ? "Belum diriset — antrean diproses tiap 30 menit."
-                          : `${String(it.mentions)} pesan · ${String(it.chats)} chat · hype ${String(it.hype)} · usia ${String(it.age_days)}h`}
+                          ? "Not researched yet — the queue runs every 30 minutes."
+                          : `${String(it.mentions)} messages · ${String(it.chats)} chats · hype ${String(it.hype)} · age ${String(it.age_days)}h`}
                       {it.status_kartu === "acc" ? " · di antrean exec" : ""}
                     </div>
                     {it.ringkasan ? <p className="mt-1.5 line-clamp-3 text-[11px]">{String(it.ringkasan)}</p> : null}
@@ -495,10 +495,10 @@ export default function AgentTab() {
                         await fetch("/api/exec/research", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id, action: "research" }) });
                         const d = await fetch("/api/exec/research").then((x) => x.json());
                         setRes(d);
-                      }} className="rounded border border-line bg-base px-2.5 py-1 text-[10px]">🔄 riset ulang</button>
+                      }} className="rounded border border-line bg-base px-2.5 py-1 text-[10px]">🔄 re-research</button>
                       {it.status_kartu === "acc" && (
                         <button onClick={async () => {
-                          if (!confirm(`Batalkan ${String(it.name)} dari antrean eksekusi?\nKartu balik ke Peluang + analisa ulang.`)) return;
+                          if (!confirm(`Remove ${String(it.name)} from the execution queue?\nThe card returns to Opportunities + re-analysis.`)) return;
                           await fetch("/api/exec/research", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id, action: "cancel" }) });
                           const d = await fetch("/api/exec/research").then((x) => x.json());
                           setRes(d);

@@ -31,7 +31,7 @@ SEL = {
 }
 ZERO = "0x0000000000000000000000000000000000000000"
 
-# Kind yang memindahkan/mengizinkan token ERC20 — semua kena cap token.
+# Kinds that move/authorise an ERC20 token — all of them hit the token cap.
 TOKEN_KINDS = ("approve", "increaseAllowance", "transfer", "transferFrom", "permit2Approve")
 
 
@@ -75,32 +75,32 @@ def _human(dec: dict, value_wei: int, chain: str) -> str:
 
 
 def _precheck(chain: str, identity_id: str, label: str, to: str | None, dec: dict) -> None:
-    """Cek dana yang tidak butuh jaringan: approval tak terbatas, operator NFT, cap token.
+    """Funds checks that need no network: unlimited approval, NFT operator, token cap.
 
-    Dipanggil sebelum `chains.w3()`, jadi penolakan tidak menunggu RPC dan tidak
-    pernah ada transaksi yang terkirim untuk sesuatu yang seharusnya ditolak.
+    Called before `chains.w3()`, so a rejection never waits on RPC and a transaction
+    is never sent for something that should have been refused.
     """
     if dec["kind"] in ("approve", "increaseAllowance", "permit2Approve") and policy.unlimited_approval(dec.get("amount")):
         if config.env("AA_ALLOW_UNLIMITED_APPROVAL") != "1":
             raise Denied(
-                "unlimited approval (max uint256) ditolak. Pakai amount eksplisit; "
-                "kalau memang perlu, set AA_ALLOW_UNLIMITED_APPROVAL=1 di .env (operator, lewat SSH).")
-        db.event("approval", f"UNLIMITED {dec['kind']} ke {dec.get('target')}", identity_id, level="warn")
+                "unlimited approval (max uint256) refused. Use an explicit amount; "
+                "if you really need it, set AA_ALLOW_UNLIMITED_APPROVAL=1 in .env (operator, over SSH).")
+        db.event("approval", f"UNLIMITED {dec['kind']} to {dec.get('target')}", identity_id, level="warn")
     if dec["kind"] == "setApprovalForAll" and dec.get("approved"):
         if config.env("AA_ALLOW_OPERATOR_APPROVAL") != "1":
             raise Denied(
-                "setApprovalForAll (operator untuk SEMUA token koleksi) ditolak. "
-                "Set AA_ALLOW_OPERATOR_APPROVAL=1 di .env setelah ACC operator — gate tetap diminta.")
-        gates.require("approval", f"setApprovalForAll operator {dec.get('operator')} untuk {label} di {chain}",
+                "setApprovalForAll (operator for ALL tokens in the collection) refused. "
+                "Set AA_ALLOW_OPERATOR_APPROVAL=1 in .env after operator ACC — the gate is still required.")
+        gates.require("approval", f"setApprovalForAll operator {dec.get('operator')} for {label} on {chain}",
                       {"chain": chain, "identity": identity_id, "label": label, "to": to,
                        "operator": dec.get("operator")})
     if dec["kind"] in TOKEN_KINDS and dec.get("amount") and to:
         amount = int(dec["amount"])
-        # Plafon hard dulu: budget template tidak boleh melebihi cap chain.
+        # Hard ceiling first: a template budget may not exceed the chain cap.
         policy.check_token_amount(chain, to, amount, label)
         st = budget.active()
         if st:
-            # decimals sudah dibaca check_token_amount di atas (cache per proses).
+            # decimals was already read by check_token_amount above (cached per process).
             tag = policy.token_decimals(chain, to)
             v, why = budget.verdict(to, amount, tag)
             if v == "deny":
@@ -110,7 +110,7 @@ def _precheck(chain: str, identity_id: str, label: str, to: str | None, dec: dic
                            "amount": str(amount), "template": st["id"]}
                 gates.require("budget", f"Budget template {st['id']}: {why}\n"
                                         f"{dec['kind']} {amount / 10 ** tag:g} → {to}", payload)
-                budget.learn(to, amount, tag)  # hanya sampai di sini kalau gate sudah di-ACC
+                budget.learn(to, amount, tag)  # only reached here once the gate is ACC'd
 
 
 def _record_token_spend(chain: str, label: str, to: str | None, dec: dict) -> None:
@@ -130,33 +130,33 @@ def send(chain: str, identity_id: str, label: str, to: str | None, *, value_wei:
             raise Denied(f"address is blocklisted: {to}")
     elif not contract_creation:
         raise Denied("send needs a recipient")
-    # Mode WM: kunci ada di keystore Foundry, tidak pernah dibuka aa.
-    # Dua jalur di bridge: native tanpa calldata -> `wallet send` (cast send),
-    # dengan calldata -> `wallet sign-tx` (guard penuh wrapper) lalu bridge
-    # broadcast. Contract creation (to=None) juga calldata, jadi lewat jalur
-    # yang sama. Jangan tolak calldata lagi: itu batas lama yang sudah usang.
+    # WM mode: keys live in the Foundry keystore and are never opened by aa.
+    # Two paths in the bridge: native without calldata -> `wallet send` (cast send),
+    # with calldata -> `wallet sign-tx` (the wrapper's full guard) then the bridge
+    # broadcasts. Contract creation (to=None) is calldata too, so it goes down the
+    # same path. Do not reject calldata any more: that was an obsolete limit.
     if vault.wm_mode():
         from ..browser import wm_bridge
         wm_addr = wm_bridge.wm_address()
         if not to and not contract_creation:
-            raise Denied("mode WM: send butuh recipient")
-        # Blocklist dan cap harian tetap milik aa: wrapper hanya menjaga cap
-        # per-tx (2 testnet / 0 mainnet) + mainnet lock, tidak punya anggaran
-        # harian. Tanpa cek ini daily cap aa tidak pernah berlaku di mode WM.
+            raise Denied("WM mode: send needs a recipient")
+        # The blocklist and daily cap stay with aa: the wrapper only enforces the
+        # per-tx cap (2 testnet / 0 mainnet) + the mainnet lock, and has no daily
+        # budget. Without this check the aa daily cap never applied in WM mode.
         if to and policy.blocked(to):
             raise Denied(f"address is blocklisted: {to}")
         policy.check_value(chain, wm_addr, value_wei)
         is_create = not to and bool(calldata and calldata != "0x")
         if not broadcast:
             what = f"deploy ({len(calldata)//2} bytes)" if is_create else f"native transfer {value_wei/1e18:g}"
-            return {"simulated": True, "summary": f"WM {what} ke {to or 'CREATE'}",
+            return {"simulated": True, "summary": f"WM {what} to {to or 'CREATE'}",
                     "to": to, "value": str(value_wei), "from": wm_addr,
                     "source": "wallet-management",
-                    "note": "mode WM: guard lengkap ada di wrapper (allowlist, cap, mainnet lock)"}
-        # calldata WAJIB diteruskan: tanpa ini bridge memilih jalur `wallet send`
-        # (native) dan bytecode deploy hilang diam-diam.
+                    "note": "WM mode: the full guard lives in the wrapper (allowlist, cap, mainnet lock)"}
+        # calldata MUST be forwarded: without it the bridge picks the `wallet send`
+        # (native) path and the deploy bytecode silently vanishes.
         out = wm_bridge.send(chain, to, value_wei, calldata or "0x")
-        # Catat spend supaya cap harian aa ikut menghitung transaksi mode WM.
+        # Record the spend so the aa daily cap counts WM-mode transactions too.
         db.add_spend(chain, wm_addr, value_wei)
         _record_token_spend(chain, label, to, dec)
         proof = {"tx": out["tx"], "chain": chain, "from": wm_addr, "to": to or "CREATE",
@@ -238,7 +238,7 @@ def send(chain: str, identity_id: str, label: str, to: str | None, *, value_wei:
 
 def approve(chain: str, identity_id: str, label: str, token: str, spender: str,
             amount: int | None = None, broadcast: bool = False) -> dict:
-    """ERC20 approve builder. amount None = max uint256 → DITOLAK kecuali AA_ALLOW_UNLIMITED_APPROVAL=1."""
+    """ERC20 approve builder. amount None = max uint256 → REFUSED unless AA_ALLOW_UNLIMITED_APPROVAL=1."""
     if amount is None:
         amount = 2 ** 256 - 1
     from eth_abi import encode as abi_encode

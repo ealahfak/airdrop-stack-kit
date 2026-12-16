@@ -1,10 +1,10 @@
-"""Tambah chain dari permintaan wallet situs (`wallet_addEthereumChain`).
+"""Add a chain from a site's wallet request (`wallet_addEthereumChain`).
 
-Alur: validasi spec → overlay wallet-management (`chains_overlay.py add --rpc-check`,
-menolak mainnet & RPC tidak cocok) → merge ke policy runtime aa (`policy.yaml`)
-supaya `wallet_switchEthereumChain`/signer mengenali chain itu di proses yang sama.
+Flow: validate the spec → wallet-management overlay (`chains_overlay.py add --rpc-check`,
+rejects mainnet & mismatched RPC) → merge into the aa runtime policy (`policy.yaml`)
+so `wallet_switchEthereumChain`/the signer recognise that chain in the same process.
 
-Nol akses kunci: file yang ditulis hanya metadata chain.
+Zero key access: the only files written are chain metadata.
 """
 from __future__ import annotations
 
@@ -32,14 +32,14 @@ def _slug(name: str) -> str:
 
 
 def _clean(v, field: str) -> str:
-    """Spec dari situs = input tak tepercaya.
+    """A spec from a site = untrusted input.
 
-    Tanpa ini `nativeCurrency.symbol` bisa memuat newline dan menyuntik blok YAML
-    palsu ke policy.yaml — policy jadi unparseable, agent mati permanen.
+    Without this, `nativeCurrency.symbol` could carry a newline and inject a fake YAML
+    block into policy.yaml — leaving the policy unparseable and the agent permanently dead.
     """
     s = re.sub(r"[\x00-\x1f\x7f]+", "", str(v or "")).strip()[:200]
     if not re.fullmatch(r"[\w .,:/#@+()\[\]?&=%_-]*", s):
-        raise ChainAddError(f"spec {field} memuat karakter terlarang")
+        raise ChainAddError(f"spec {field} contains forbidden characters")
     return s
 
 
@@ -85,14 +85,14 @@ def _merge_policy(key: str, c: dict) -> None:
         f"  {key}:\n"
         f"    chain_id: {c['chainId']}\n"
         f"    rpc: {c['rpc']}\n"
-        f"    testnet: false\n"   # F-01: fail-closed — chain tak dikenal BUKAN testnet
+        f"    testnet: false\n"   # F-01: fail-closed — an unknown chain is NOT testnet
         f"    native: {c['symbol']}\n"
         f"    explorer: {c['explorer']}\n"
         f"    max_tx_native: 0.05\n"
         f"    max_daily_native: 0.4\n"
         f"    max_gas_native: 0.002\n"
     )
-    # Sisipkan tepat setelah baris `chains:` supaya tetap satu mapping.
+    # Insert right after the `chains:` line so it stays a single mapping.
     out, done = [], False
     for line in text.splitlines(keepends=True):
         out.append(line)
@@ -100,7 +100,7 @@ def _merge_policy(key: str, c: dict) -> None:
             out.append(block)
             done = True
     if not done:
-        raise ChainAddError("policy.yaml tidak punya blok 'chains:'")
+        raise ChainAddError("policy.yaml has no 'chains:' block")
     tmp = path.with_suffix(".tmp")
     tmp.write_text("".join(out))
     os.replace(tmp, path)
@@ -110,13 +110,13 @@ def _merge_policy(key: str, c: dict) -> None:
 def add_from_wallet(spec: dict) -> dict:
     c = _norm(spec)
     if c["chainId"] <= 0 or not c["rpc"].startswith("https://"):
-        raise ChainAddError("spec chain tidak lengkap (chainId/rpcUrls)")
+        raise ChainAddError("chain spec incomplete (chainId/rpcUrls)")
     key = _existing_key(c["chainId"])
     if key:
         return {"key": key, "chainId": c["chainId"], "already": True}
-    # Overlay adalah sumber kebenaran kedua: chainId yang sama dengan key berbeda
-    # (mis. situs menamai "LitVM LiteForge", overlay menyimpan "litvm-testnet")
-    # TIDAK boleh menghasilkan dua entri untuk satu chain.
+    # The overlay is the second source of truth: the same chainId under a different key
+    # (e.g. the site names it "LitVM LiteForge", the overlay stores "litvm-testnet")
+    # must NOT produce two entries for one chain.
     try:
         listing = json.loads(subprocess.run([PY3, HELPER, "list"], capture_output=True,
                                             text=True, timeout=30).stdout or "{}")
@@ -128,7 +128,7 @@ def add_from_wallet(spec: dict) -> dict:
         pass
 
     key = _slug(c["name"])
-    # Overlay bisa sudah ada (mis. ditambah manual) → jangan gagal, cukup merge policy.
+    # The overlay may already exist (e.g. added by hand) → do not fail, just merge the policy.
     already = subprocess.run([PY3, HELPER, "get", key], capture_output=True, text=True)
     if already.returncode == 0:
         _merge_policy(key, c)
@@ -138,13 +138,13 @@ def add_from_wallet(spec: dict) -> dict:
     r = subprocess.run([PY3, HELPER, "add", "--file", str(tmp), "--approve", "auto", "--rpc-check"],
                        capture_output=True, text=True, timeout=90)
     if r.returncode != 0:
-        raise ChainAddError((r.stderr or r.stdout or "overlay add gagal").strip()[:200])
+        raise ChainAddError((r.stderr or r.stdout or "overlay add failed").strip()[:200])
     _merge_policy(key, c)
     log.info("chain added: %s (%s)", key, c["chainId"])
     return {"key": key, "chainId": c["chainId"]}
 
 
 def wallet_add_chain(spec: dict) -> dict:
-    """Kontrak provider: balik {chainId: '0x..', key} atau raise ChainAddError."""
+    """Provider contract: return {chainId: '0x..', key} or raise ChainAddError."""
     out = add_from_wallet(spec)
     return {"key": out["key"], "chainId": hex(out["chainId"])}

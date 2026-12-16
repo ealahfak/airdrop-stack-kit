@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 
-// Satu lane antrean = satu tugas tampilan. Sumber tunggal /api/exec/status —
-// pembeda cuma kolom `lane`: daily = rutin berulang (tanpa kuota), card = kartu baru
-// (dibatasi exec_daily_max). Dua tab nav memakai komponen ini dengan lane berbeda,
-// jadi layar tak mungkin beda angka dengan yang dieksekusi hat-exec.
+// One queue lane = one display job. Single source /api/exec/status —
+// the only difference is the `lane` column: daily = recurring routine (no quota), card = new cards
+// (capped by exec_daily_max). Two nav tabs use this component with a different lane,
+// so the screen can never disagree with what hat-exec runs.
 
 interface QCard { id: number; name: string; tier: string | null; quest_type: string | null; updated_at: string; lane?: string }
 interface St {
@@ -26,7 +26,7 @@ export default function QueueLane({ lane, onCancelled }: { lane: "card" | "daily
     return () => clearInterval(t);
   }, []);
 
-  // lane kosong dari DB lama = kartu baru (sama dengan COALESCE(queue,'card') di route).
+  // an empty lane from an old DB = new cards (same as COALESCE(queue,'card') in the route).
   const cards = (st?.queue ?? []).filter((c) => (c.lane === "daily") === isDaily);
 
   const runNow = async () => {
@@ -35,32 +35,32 @@ export default function QueueLane({ lane, onCancelled }: { lane: "card" | "daily
     try {
       const r = await fetch("/api/exec/run-now", { method: "POST" }).then((x) => x.json());
       setRunOut(r.output || "(sunyi)");
-    } catch { setRunOut("gagal memanggil run-now"); }
+    } catch { setRunOut("failed to call run-now"); }
     setRunning(false);
     refresh();
   };
 
   const cancel = async (c: QCard) => {
     if (!confirm(isDaily
-      ? `Hentikan ${c.name} dari rutin harian?\nKartu ditandai selesai — tidak balik ke Peluang, tidak dijalankan lagi.`
-      : `Batalkan ${c.name} dari antrean eksekusi?\nKartu balik ke Peluang + masuk analisa ulang (F9).`)) return;
+      ? `Stop ${c.name} from the daily routine?\nThe card is marked done — it does not return to Opportunities and will not run again.`
+      : `Remove ${c.name} from the execution queue?\nThe card returns to Opportunities + goes back for re-analysis (F9).`)) return;
     const r = await fetch("/api/exec/research", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: c.id, action: "cancel" }),
     }).then((x) => x.json());
     if (r.ok) { onCancelled?.(); refresh(); }
-    else alert(r.error ?? "gagal batal");
+    else alert(r.error ?? "cancel failed");
   };
 
   return (
     <section className="rounded-2xl border border-line bg-panel p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-dim">
-          {isDaily ? `🔁 Harian (${cards.length})` : `📦 Antrean kartu baru (${cards.length})`}
+          {isDaily ? `🔁 Daily (${cards.length})` : `📦 New card queue (${cards.length})`}
         </h3>
-        <button onClick={runNow} disabled={running} title="hat-exec memproses kedua lane dalam satu jalan"
+        <button onClick={runNow} disabled={running} title="hat-exec processes both lanes in one pass"
           className="shrink-0 rounded-lg border border-signal/50 bg-signal/10 px-3 py-2 min-h-9 text-[11px] font-semibold text-signal active:scale-95 disabled:opacity-50">
-          {running ? "⏳ aa jalan…" : "▶ Jalankan semua lane"}
+          {running ? "⏳ aa running…" : "▶ Run all lanes"}
         </button>
       </div>
       {runOut && (
@@ -69,8 +69,8 @@ export default function QueueLane({ lane, onCancelled }: { lane: "card" | "daily
       {cards.length === 0 ? (
         <p className="py-2 text-xs text-dim">
           {isDaily
-            ? "Kosong — belum ada kartu berulang ACC. Kartu masuk sini otomatis setelah run pertama sukses."
-            : "Kosong — ACC kartu di tab Peluang (tombol 🚀 Auto)."}
+            ? "Empty — no recurring ACC card yet. A card lands here automatically after its first successful run."
+            : "Empty — ACC a card in the Opportunities tab (the 🚀 Auto button)."}
         </p>
       ) : (
         <ul className="space-y-1.5">
@@ -82,10 +82,10 @@ export default function QueueLane({ lane, onCancelled }: { lane: "card" | "daily
                 style={isCur ? undefined : { animationDelay: `${i * 60}ms` }}>
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isCur ? "bg-signal live-pulse" : "bg-signal/50"}`} />
                 <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                {isCur && <span className="shrink-0 rounded bg-signal/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-signal">jalan</span>}
+                {isCur && <span className="shrink-0 rounded bg-signal/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-signal">running</span>}
                 {c.tier && <span className="shrink-0 text-[10px] text-dim">tier {c.tier}</span>}
                 <button onClick={() => cancel(c)}
-                  className="ml-1 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center px-1 text-[11px] text-alert/80 hover:text-alert">✕ batal</button>
+                  className="ml-1 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center px-1 text-[11px] text-alert/80 hover:text-alert">✕ cancel</button>
               </li>
             );
           })}
@@ -93,7 +93,7 @@ export default function QueueLane({ lane, onCancelled }: { lane: "card" | "daily
       )}
       <p className="mt-2 text-[10px] leading-relaxed text-dim">
         {isDaily
-          ? <>🔁 harian = rutin berulang, <b>tanpa batas</b> per hari. Tombol jalan memproses kedua lane.</>
+          ? <>🔁 daily = recurring routine, <b>no limit</b> per day. The run button processes both lanes.</>
           : <>📦 kartu baru dibatasi kuota harian ({st?.done_today ?? 0}/{st?.daily_max ?? 0} terpakai). Tombol jalan memproses kedua lane.</>}
       </p>
     </section>

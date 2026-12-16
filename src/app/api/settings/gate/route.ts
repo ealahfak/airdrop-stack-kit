@@ -4,7 +4,7 @@ import db from "@/lib/db";
 
 // Gate AA — scope gate + checkbox fungsi LLM. Sumber kebenaran = tabel settings,
 // jembatan ke aa = ~/.airdrop-agent/.env via scripts/hat-aa-env-sync.py.
-// GET baca .env LIVE (bukan salinan) → UI tidak bisa drift dari yang dibaca aa.
+// GET reads the LIVE .env (not a copy) → the UI cannot drift from what aa reads.
 const ENV_PATH = "./data/aa-home/.env";
 const SCOPES = ["mainnet", "semua", "mati"];
 const FUNCS = ["chat", "radar", "step", "dsl"];
@@ -40,33 +40,33 @@ export async function GET() {
     ok: true,
     live,
     settings: settings(),
-    // nilai efektif: .env menang kalau ada, kalau tidak default
+    // effective value: .env wins when present, otherwise the default
     scope: live.scope || "mainnet",
     switches: Object.fromEntries(FUNCS.map((f) => [f, live.switches[f] ?? "1"])),
   });
 }
 
 // POST {aa_gate_scope?, aa_llm_chat?, aa_llm_radar?, aa_llm_step?, aa_llm_dsl?}
-// Tulis settings → jalankan sync → balas nilai LIVE sesudahnya (bukan apa yang diminta).
+// Write settings → run sync → reply with the LIVE value afterwards (not what was requested).
 export async function POST(req: Request) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, string>;
     const known = ["aa_gate_scope", ...FUNCS.map((f) => `aa_llm_${f}`)];
     const updates = Object.entries(body).filter(([k]) => known.includes(k));
-    if (!updates.length) return NextResponse.json({ error: "tidak ada key yang dikenal" }, { status: 400 });
+    if (!updates.length) return NextResponse.json({ error: "no known key" }, { status: 400 });
 
     if (body.aa_gate_scope && !SCOPES.includes(body.aa_gate_scope)) {
-      return NextResponse.json({ error: `scope harus ${SCOPES.join("|")}` }, { status: 400 });
+      return NextResponse.json({ error: `scope must be ${SCOPES.join("|")}` }, { status: 400 });
     }
     for (const [k, v] of updates) {
       const val = String(v).trim().slice(0, 40);
       if (k !== "aa_gate_scope" && !["0", "1"].includes(val)) {
-        return NextResponse.json({ error: `${k} harus 0 atau 1` }, { status: 400 });
+        return NextResponse.json({ error: `${k} must be 0 or 1` }, { status: 400 });
       }
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)").run(k, val);
     }
 
-    let sync: any = { ok: false, why: "belum jalan" };
+    let sync: any = { ok: false, why: "not run yet" };
     try {
       const { execFileSync } = await import("child_process");
       const raw = execFileSync("python3", ["./scripts/hat-aa-env-sync.py"], {
@@ -81,6 +81,6 @@ export async function POST(req: Request) {
     const live = readLive();
     return NextResponse.json({ ok: sync.ok !== false, sync, live, scope: live.scope || "mainnet", switches: live.switches });
   } catch (e: any) {
-    return NextResponse.json({ error: `gagal: ${e.message}` }, { status: 500 });
+    return NextResponse.json({ error: `failed: ${e.message}` }, { status: 500 });
   }
 }

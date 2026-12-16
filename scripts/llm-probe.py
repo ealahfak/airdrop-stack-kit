@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""llm-test endpoint helper — probe provider+model aktif + jalankan 1 fungsi mini.
+"""llm-test endpoint helper — probe the active provider+model and run 1 mini function.
 
-Dipakai tombol UJI di UI Setelan → LLM. Return JSON hasil probe:
-- provider/model yang diuji (dari settings)
-- latency + jawaban probe "balas OK"
+Used by the TEST button in Settings → LLM UI. Returns the probe result as JSON:
+- provider/model under test (from settings)
+- latency + the probe answer "reply OK"
 - verdict SIAP/RUSAK
 """
 import json
@@ -33,10 +33,10 @@ def probe() -> dict:
     t0 = time.time()
     txt, used = call_llm_chain(provider, model,
                                [{"role": "user", "content": "Balas tepat satu kata: OK"}],
-                               max_tokens=64, timeout=30, errors=errors)  # 1 kata saja; 45s/dobel-coba bikin UI nunggu 90s+
+                               max_tokens=64, timeout=30, errors=errors)  # one word only; 45s/a retry makes the UI wait 90s+
     latency = round(time.time() - t0, 1)
     ok = bool(txt and "OK" in txt[:20])
-    # semua gagal 429 = model dibatasi (bukan rusak) → saran ganti model, bukan hanya "RUSAK"
+    # all-429 = the model is rate-limited (not broken) → suggest swapping model, not just "RUSAK"
     throttled = bool(errors) and not ok and all(r == "HTTP 429" for _, r in errors)
     return {
         "provider": provider,

@@ -1,12 +1,12 @@
 #!/usr/bin/python3
-"""Kesehatan job hat-* — satu tempat (P1-16).
+"""hat-* job health — one place (P1-16).
 
-Setiap skrip cron menulis job_ok:<job> saat sehat, job_fail:<job> saat gagal.
-Digest & heartbeat membaca key ini; umur timestamp = bukti job benar-benar jalan.
+Every cron script writes job_ok:<job> when healthy, job_fail:<job> when it fails.
+The digest & heartbeat read these keys; the timestamp age = proof the job really ran.
 
-F0-B (30 Nov): MAX_AGE_MIN pindah ke sini supaya heartbeat dan digest memakai
-SATU tabel. Dulu heartbeat hardcode 2 job (poll, retensi) sementara digest punya
-12 — 10 job bisa mati senyap tanpa alarm.
+F0-B (30 Nov): MAX_AGE_MIN moved here so heartbeat and digest share
+ONE table. Heartbeat used to hardcode 2 jobs (poll, retention) while the digest had
+12 — 10 jobs could die silently with no alarm.
 """
 import os
 import sqlite3
@@ -14,12 +14,12 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Absolut dari lokasi file, bukan cwd: script ini dipanggil dari cron (cwd repo) DAN
-# dari scripts/ (matcher gate) — default relatif membuatnya crash di cwd yang salah.
+# Absolute from the file's location, not cwd: this script is called from cron (repo cwd) AND
+# from scripts/ (gate matcher) — a relative default makes it crash in the wrong cwd.
 DB = os.environ.get("HAT_DB") or str(Path(__file__).resolve().parent.parent / "data/airdrop.db")
 
-# Ambang "job basi" per job (menit). Nilai = ~2-3x interval cron-nya, supaya satu
-# run yang kelewat belum memicu alarm tapi dua-tiga run hilang sudah.
+# Stale-job threshold per job (minutes). Value = ~2-3x its cron interval, so one
+# missed run doesn't alarm yet but two or three missing runs do.
 MAX_AGE_MIN = {
     "poll": 15,        # cron 5m
     "eval": 45,        # 15m
@@ -29,20 +29,20 @@ MAX_AGE_MIN = {
     "missions": 180,   # 60m
     "probe": 360,      # 120m
     "updates": 1440,   # 720m
-    "retensi": 1560,   # harian 04:00
-    "backup": 1560,    # harian 03:00
+    "retensi": 1560,   # daily 04:00
+    "backup": 1560,    # daily 03:00
     "heartbeat": 45,   # 15m
-    "digest": 1560,    # harian 08:00
+    "digest": 1560,    # daily 08:00
     "botpoll": 15,     # poller bot (approve via TG)
-    # 1 Des: tiga job ini dijadwalkan cron tapi tidak pernah melapor → bisa mati
-    # total tanpa alarm. Sekarang ketiganya menulis job_ok:* di akhir run.
-    "sync": 400,              # hat-sync: cron 0 */6 * * * (6 jam) → 2-3x interval
-    # 1 Des: hat-cron-sync dijadwalkan `0 6 * * *` (HARIAN) tapi ambangnya ikut
-    # 400m milik hat-sync → alarm palsu tiap hari antara 06:00 dan ~12:40 WIB.
-    # Ambang harian, sama kelas dengan backup/retensi/digest.
+    # 1 Dec: these three jobs were cron-scheduled but never reported → they could die
+    # outright with no alarm. Now all three write job_ok:* at the end of the run.
+    "sync": 400,              # hat-sync: cron 0 */6 * * * (6 hours) → 2-3x interval
+    # 1 Dec: hat-cron-sync is scheduled `0 6 * * *` (DAILY) but its threshold used
+    # hat-sync's 400m → a false alarm every day between 06:00 and ~12:40 WIB.
+    # Daily threshold, same class as backup/retention/digest.
     "cron-sync": 1560,
-    "snapshot-imported": 10080,  # mingguan
-    "llm-models": 1080,        # katalog model: cron 0 */6 (6 jam) → 3x interval
+    "snapshot-imported": 10080,  # weekly
+    "llm-models": 1080,        # model catalog: cron 0 */6 (6 hours) → 3x interval
 }
 
 
@@ -60,14 +60,14 @@ def mark(job: str, ok: bool, note: str = "") -> None:
         )
         c.commit()
         c.close()
-    except Exception as e:  # noqa: BLE001 — jangan pernah bikin job gagal gara-gara pencatatan
-        print(f"mark({job}) gagal: {type(e).__name__}: {e}", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 — never let bookkeeping fail the job
+        print(f"mark({job}) failed: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def parse_ts(val):
-    """Timestamp job_ok/job_fail → datetime aware. None kalau tak terbaca.
+    """job_ok/job_fail timestamp → aware datetime. None when unparseable.
 
-    Tiga format hidup berdampingan: ISO 'Z', ISO '+00:00', dan 'YYYY-MM-DD HH:MM:SS'.
+    Three formats live side by side: ISO 'Z', ISO '+00:00', and 'YYYY-MM-DD HH:MM:SS'.
     """
     if val is None:
         return None
@@ -80,10 +80,10 @@ def parse_ts(val):
 
 
 def job_health(con, now_utc):
-    """Kesehatan per-job dari job_ok:*/job_fail:* (P1-16).
+    """Per-job health from job_ok:*/job_fail:* (P1-16).
 
-    Yang menang = timestamp TERBARU; fail hanya dilaporkan kalau kegagalannya
-    lebih muda dari sukses terakhir. Return (dead, never, fails).
+    The NEWEST timestamp wins; a fail is only reported when the failure is
+    younger than the last success. Return (dead, never, fails).
     """
     ok_at, fail_at = {}, {}
     rows = con.execute(
@@ -111,17 +111,17 @@ def job_health(con, now_utc):
     return dead, never, fails
 
 
-# ---------- SSRF guard untuk URL yang datang dari luar (link kartu/channel) ----------
+# ---------- SSRF guard for URLs that come from outside (card/channel links) ----------
 def url_public(url: str) -> tuple[bool, str]:
-    """True kalau URL http(s) menuju host publik.
+    """True when the http(s) URL points at a public host.
 
-    `check_page`/`_http_ok` memakai URL dari kartu (link channel Telegram = tidak
-    dipercaya). Tanpa cek ini host bisa disuruh menembak dirinya sendiri
-    (127.0.0.1:3112, 169.254.169.254, dsb) — P1 audit 16 Des.
-    Override sadar untuk uji lokal: HAT_ALLOW_PRIVATE_URL=1.
+    `check_page`/`_http_ok` use URLs from cards (Telegram channel links = not
+    trusted). Without this check the host could be told to shoot itself
+    (127.0.0.1:3112, 169.254.169.254, etc.) — P1 audit 16 Dec.
+    Deliberate override for local tests: HAT_ALLOW_PRIVATE_URL=1.
 
-    shortcut: hostname di-resolve di sini lalu urllib resolve lagi (DNS rebinding
-    masih mungkin); cukup untuk cek pra-terbang, bukan pertahanan penuh.
+    shortcut: the hostname is resolved here and urllib resolves it again (DNS
+    rebinding is still possible); fine as a pre-flight check, not full defense.
     """
     if os.environ.get("HAT_ALLOW_PRIVATE_URL") == "1":
         return True, ""
@@ -131,14 +131,14 @@ def url_public(url: str) -> tuple[bool, str]:
 
     u = urlparse((url or "").strip())
     if u.scheme not in ("http", "https"):
-        return False, f"skema '{u.scheme or '-'}' tidak diizinkan"
+        return False, f"scheme '{u.scheme or '-'}' not allowed"
     host = (u.hostname or "").lower()
     if not host:
-        return False, "URL tanpa host"
+        return False, "URL has no host"
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError as e:
-        return False, f"host tidak resolve ({type(e).__name__})"
+        return False, f"host does not resolve ({type(e).__name__})"
     for info in infos:
         try:
             ip = ipaddress.ip_address(info[4][0])
@@ -146,5 +146,5 @@ def url_public(url: str) -> tuple[bool, str]:
             continue
         if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
                 or ip.is_multicast or ip.is_unspecified):
-            return False, f"host internal/privat ({ip})"
+            return False, f"internal/private host ({ip})"
     return True, ""

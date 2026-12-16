@@ -1,7 +1,7 @@
 import path from "path";
 
-// Satu sumber lokasi agent. Installer (setup.sh) menulis HAT_AA_HOME karena agent
-// dipasang di data/aa-home, bukan ~/.airdrop-agent; default lama tetap jalan.
+// One source for the agent location. The installer (setup.sh) writes HAT_AA_HOME because the agent
+// is installed at data/aa-home, not ~/.airdrop-agent; the old default still works.
 export const AA_HOME =
   process.env.HAT_AA_HOME ?? path.join(process.env.HOME ?? "/home/user", ".airdrop-agent");
 export const AA_BIN = process.env.HAT_AA_BIN ?? "aa";

@@ -93,7 +93,7 @@ def _llm_delta(item: dict) -> tuple[int, str]:
                            max_tokens=2000, temperature=0)
         if not out:
             return 0, ""
-        # provider-d kadang membungkus JSON dengan prose/heading cari {...}
+        # provider-d sometimes wraps the JSON in prose/headings — look for {...}
         s = out[out.find("{"):out.rfind("}") + 1]
         j = json.loads(s)
         v = str(j.get("verdict", "")).lower()
@@ -102,7 +102,7 @@ def _llm_delta(item: dict) -> tuple[int, str]:
         if v in mapping:
             d, why = mapping[v]
             return d, f"{why} ({j.get('reason') or ''})"
-    except Exception as e:  # noqa: BLE001 — jangan pernah menggagalkan scan karena LLM
+    except Exception as e:  # noqa: BLE001 — never fail a scan because of the LLM
         return 0, ""
     return 0, ""
 

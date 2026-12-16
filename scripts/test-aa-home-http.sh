@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Uji perilaku A1: /api/aa/status wajib membaca DB agent dari HAT_AA_HOME,
-# bukan ~/.airdrop-agent. Bug aslinya tidak bikin error — UI cuma menampilkan
-# isi home host lain — jadi satu-satunya cara menangkapnya: titikkan nilai unik
-# di home sementara lalu lihat angka yang dilaporkan API.
-# Pakai: bash scripts/test-aa-home-http.sh   (butuh `npm run build` + .env.local)
+# A1 behavior test: /api/aa/status must read the agent DB from HAT_AA_HOME,
+# not ~/.airdrop-agent. The original bug threw no error — the UI just showed
+# another host's home contents — so the only way to catch it: plant a unique
+# value in a temp home and watch the number the API reports.
+# Usage: bash scripts/test-aa-home-http.sh   (needs `npm run build` + .env.local)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -30,15 +30,15 @@ for _ in $(seq 30); do
   sleep 1
 done
 
-if ! kill -0 "$PID" 2>/dev/null; then echo "server gagal start (port $PORT dipakai?)"; tail -3 "$tmp/next.log"; exit 1; fi
+if ! kill -0 "$PID" 2>/dev/null; then echo "server failed to start (port $PORT in use?)"; tail -3 "$tmp/next.log"; exit 1; fi
 
 body=$(curl -s --max-time 30 "localhost:$PORT/api/aa/status" -H "Cookie: at_auth=$cookie")
 got=$(printf '%s' "$body" | python3 -c "import json,sys;print(json.load(sys.stdin).get('gates_pending'))" 2>/dev/null)
 
 if [ "$got" = "$SENTINEL" ]; then
-  echo "aa-home http OK (gates_pending=$got dari HAT_AA_HOME)"
+  echo "aa-home http OK (gates_pending=$got from HAT_AA_HOME)"
   exit 0
 fi
-echo "aa-home http GAGAL — harap $SENTINEL, dapat '${got:-kosong}' (route abaikan HAT_AA_HOME)"
+echo "aa-home http FAILED — expected $SENTINEL, got '${got:-empty}' (route ignores HAT_AA_HOME)"
 printf '%s\n' "$body" | head -c 300
 exit 1

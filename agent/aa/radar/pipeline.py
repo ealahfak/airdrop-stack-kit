@@ -94,13 +94,13 @@ def create_quest(item: dict, url: str, s: int) -> str:
 def digest(quest_ids: list[str]) -> None:
     if not quest_ids:
         return
-    lines = [f"🛰 <b>{len(quest_ids)} temuan radar baru</b> (mode {policy.mode()})"]
+    lines = [f"🛰 <b>{len(quest_ids)} new radar findings</b> (mode {policy.mode()})"]
     for qid in quest_ids[:8]:
         r = db.one("SELECT q.score, q.project, q.url, r.kind FROM quests q LEFT JOIN radar_items r"
                    " ON q.url=r.url WHERE q.id=?", (qid,))
         if r:
             lines.append(f"• [{r['score']}] {r['project']} ({r['kind']}) {r['url'][:90]}\n  <code>aa quest run {qid}</code>")
-    lines.append("\nSumber tetap UNTRUSTED — kode approval hanya dari bot ini.")
+    lines.append("\nThe source stays UNTRUSTED — approval codes come only from this bot.")
     notify.send("\n".join(lines), digest=True)
 
 

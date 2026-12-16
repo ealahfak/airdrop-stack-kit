@@ -17,14 +17,14 @@ SENSITIVE_ENV = re.compile(r"(PASS|PASSWORD|SECRET|TOKEN|KEY|SEED|MNEMONIC|SESSI
 
 # Never-mask list for values that are useful in logs
 KEEP_ENV = {"VAULT_PASSWORD_FILE", "TG_API_ID", "IMAP_PORT", "IMAP_HOST"}
-# Env vars yang NAMANYA mengandung kata sensitif tapi isinya metadata, bukan rahasia.
-# Contoh nyata: HERMES_SESSION_PLATFORM=telegram -> dulu kata "telegram" ikut
-# didaftarkan sebagai literal rahasia dan disensor di SEMUA output.
+# Env vars whose NAME contains a sensitive word but whose content is metadata, not a secret.
+# Real case: HERMES_SESSION_PLATFORM=telegram -> the word "telegram" used to get
+# registered as a secret literal and censored in EVERY output.
 KEEP_ENV_PREFIX = ("HERMES_SESSION_",)
 
-# Kata yang muncul di env dengan nama "sensitif" tapi bukan rahasia.
-# `HERMES_SESSION_PLATFORM=telegram` pernah membuat kata "telegram" disensor di
-# SELURUH output. Daftar ini sempit dan sengaja: hanya nama platform/status.
+# Words that show up in env vars with a "sensitive" name but are not secrets.
+# `HERMES_SESSION_PLATFORM=telegram` once made the word "telegram" censored across
+# ALL output. This list is narrow on purpose: platform/status names only.
 _COMMON_WORDS = {
     "telegram", "discord", "twitter", "google", "gmail", "github", "slack",
     "whatsapp", "instagram", "tiktok", "youtube", "reddit", "linkedin",
@@ -34,13 +34,13 @@ _COMMON_WORDS = {
 
 
 def _looks_secret(value: str) -> bool:
-    """Nilai ini rahasia atau bukan.
+    """Whether this value is a secret.
 
-    Aturan lama (`len >= 8`) menyensor kata biasa; aturan "alfabet saja < 24 char
-    bukan rahasia" justru MELOLOSKAN password lemah seperti `passwordku`. Yang
-    dipakai sekarang: nilai yang seluruhnya alfabet hanya dianggap rahasia kalau
-    cocok pola kata-kata umum (dipakai sebagai nama platform/status), sisanya
-    (password, token, session) tetap disensor.
+    The old rule (`len >= 8`) censored ordinary words; the rule "alphabetic only and
+    < 24 chars is not a secret" instead LET THROUGH weak passwords like `passwordku`.
+    What is used now: an all-alphabetic value counts as a secret only when it does
+    not match the common-word list (used for platform/status names); everything else
+    (passwords, tokens, sessions) is still censored.
     """
     if len(value) < 8:
         return False

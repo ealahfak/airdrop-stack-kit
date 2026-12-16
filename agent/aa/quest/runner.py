@@ -26,12 +26,12 @@ from . import adapters, progress, verify
 
 
 def upload_path(val: dict) -> pathlib.Path:
-    """Path upload wajib di dalam proofs/ atau data/ — cegah exfil keystore wallet di luar workspace."""
+    """The upload path must live under proofs/ or data/ — stops exfiltrating a wallet keystore outside the workspace."""
     p = pathlib.Path(str(val.get("path") or "")).expanduser()
     p = (p if p.is_absolute() else config.HOME / p).resolve()
     roots = [config.PROOF_DIR.resolve(), config.DATA_DIR.resolve()]
     if not any(p.is_relative_to(r) for r in roots) or not p.is_file():
-        raise Denied(f"upload path ditolak: {p}")
+        raise Denied(f"upload path refused: {p}")
     return p
 
 log = get_logger("quest")
@@ -49,8 +49,8 @@ DEFAULT_BACKOFF = 2.0
 _TERMS_JS = r"""() => {
   const vis = e => !!(e && e.offsetWidth && e.offsetHeight);
   const norm = e => ((e.innerText || e.textContent || '') + ' ' + (e.getAttribute?.('aria-label') || '')).toLowerCase();
-  // Hanya checkbox yang konteksnya benar-benar terms. Checkbox pertama di halaman
-  // biasanya "remember me"/"newsletter" — mencentangnya adalah aksi yang salah.
+  // Only a checkbox whose context is really terms. The first checkbox on a page is
+  // usually "remember me"/"newsletter" — ticking it is the wrong action.
   const termRe = /terms|syarat|privacy|kebijakan|policy|agree|accept|read and/i;
   const box = e => (e.closest('form,[role=dialog],section,article') || e);
   let cb = [...document.querySelectorAll('input[type=checkbox]')]
@@ -72,9 +72,9 @@ _TERMS_JS = r"""() => {
                 .filter(vis).find(x => okBtn((x.innerText || '').trim()));
   if (!btn) return { ok: false, checked, accepted: false, reason: 'no-accept-button' };
   btn.click();
-  // Tombol diklik belum berarti modal tertutup (dialog bisa menolak submit).
-  // Checkbox masih terlihat = modal belum tertutup. Teks dialog tidak bisa dipakai:
-  // label checkbox-nya sendiri berbunyi "I accept the terms" dan selalu cocok.
+  // A clicked button does not mean the modal closed (a dialog can refuse the submit).
+  // The checkbox still visible = the modal is still open. Dialog text cannot be used:
+  // its own checkbox label reads "I accept the terms" and always matches.
   const still = vis(cb);
   return { ok: !still, checked, accepted: true, modal_open: still };
 }"""
@@ -87,8 +87,8 @@ _OVERLAY_JS = r"""() => {
       if (vis(el)) { el.click(); n++; }
   for (const b of document.querySelectorAll('button,[role=button]')) {
     const t = (b.innerText || '').trim();
-    // "skip"/"not now"/"ok" sengaja TIDAK ada: tombol itu sering menutup modal login
-    // atau memilih default berbahaya. Hanya label tutup yang aman.
+    // "skip"/"not now"/"ok" are deliberately ABSENT: those buttons often close a login modal
+    // or pick a dangerous default. Only close labels are safe.
     if (vis(b) && /^(close|dismiss|tutup|got it|mengerti)$/i.test(t)) { b.click(); n++; }
   }
   return { closed: n };
@@ -100,8 +100,8 @@ _TOPMOST_JS = r"""(label) => {
   const all = [...document.querySelectorAll('button,[role=button],a,li,div[tabindex]')]
     .filter(e => vis(e) && ((e.innerText || '').trim().toLowerCase().includes(want)));
   if (!all.length) return 'none';
-  // Exact dulu: "sign in" tidak boleh jatuh ke "sign in with google" hanya karena
-  // urutan DOM, lalu Playwright mengklik elemen lain.
+  // Exact first: "sign in" must not fall through to "sign in with google" just because
+  // of DOM order, and then have Playwright click the wrong element.
   const exact = all.filter(e => (e.innerText || '').trim().toLowerCase() === want);
   const pref = all.filter(e => (e.innerText || '').trim().toLowerCase().startsWith(want));
   const el = exact[0] || pref[0];
@@ -138,19 +138,19 @@ async def _click_topmost(b, text: str, timeout: int | None = None, attempts: int
         if str(state).startswith("ok"):
             await b.click(text=text, exact=state == "ok:exact", timeout=timeout)
             return {"clicked": text, "attempts": i + 1}
-        # `blocked` = modal/overlay menutupi; beri waktu overlay menutup, lalu coba lagi.
+        # `blocked` = a modal/overlay is covering it; give the overlay time to close, then retry.
         await asyncio.sleep(0.8)
-    raise Denied(f"tidak bisa klik '{text}': {state}")
+    raise Denied(f"cannot click '{text}': {state}")
 
 
 async def _llm_click_fix(b, want: str) -> str | None:
-    """LLM memilih label tombol yang benar ketika `click` gagal.
+    """The LLM picks the right button label when `click` fails.
 
-    Aman & terbatas:
-      - hanya untuk step `click` (bukan wallet/sign/tx/deploy);
-      - kandidat WAJIB tombol/link yang terlihat di DOM (LLM tidak bisa mengarang);
+    Safe and bounded:
+      - only for `click` steps (never wallet/sign/tx/deploy);
+      - candidates MUST be buttons/links visible in the DOM (the LLM cannot invent one);
       - opt-in per quest: `allow_llm_retry: true`;
-      - LLM tak tersedia / parse gagal = return None (jalur lama yang berlaku).
+      - LLM unavailable / parse failure = return None (the old path applies).
     """
     from .. import humanize
 
@@ -165,10 +165,10 @@ async def _llm_click_fix(b, want: str) -> str | None:
         return None
     if not cands:
         return None
-    prompt = (f"Tombol yang ingin diklik: {want!r}. Kandidat di halaman: {cands}.\n"
-              'Pilih SATU kandidat paling mungkin. Balas JSON saja: {"text": "<kandidat>"} '
-              'atau {"text": null}.')
-    out = humanize.llm(prompt, system="Kamu memilih label tombol yang benar dari daftar. JSON saja.",
+    prompt = (f"Button we want to click: {want!r}. Candidates on the page: {cands}.\n"
+              'Pick the ONE most likely candidate. Reply with JSON only: {"text": "<candidate>"} '
+              'or {"text": null}.')
+    out = humanize.llm(prompt, system="You pick the correct button label from the list. JSON only.",
                        max_tokens=80, temperature=0)
     if not out:
         return None
@@ -197,11 +197,11 @@ async def _llm_click_fix(b, want: str) -> str | None:
 
 
 async def _find_address_input(b) -> str | None:
-    """Baca ulang DOM: temukan input alamat wallet ketika selector template lapuk.
+    """Re-read the DOM: find the wallet address input when the template selector is stale.
 
-    Hanya input teks yang terlihat dan menyerupai alamat (id/name/placeholder/aria).
-    Tidak menyentuh password/hidden/checkbox. Kandidat ditandai atribut sementara
-    supaya bisa dipakai sebagai selector stabil untuk `b.fill`.
+    Only visible text inputs that look like an address (id/name/placeholder/aria).
+    Never touches password/hidden/checkbox. The candidate is tagged with a temporary
+    attribute so it can serve as a stable selector for `b.fill`.
     """
     try:
         return await b.page.evaluate("""() => {
@@ -221,11 +221,11 @@ async def _find_address_input(b) -> str | None:
 
 
 def _chain_auto(q: dict, map_path=None) -> tuple[str, dict]:
-    """`chain: auto` — pilih chain sesuai project situs.
+    """`chain: auto` — pick the chain matching the site's project.
 
-    Sumber kebenaran: ~/.airdrop-agent/chain_map.json (origin -> chain). Map diisi saat
-    builder/operator menetapkan chain untuk situs itu. Tanpa entri, jangan menebak:
-    pakai default sepolia dan laporkan `unresolved` supaya kelihatan di proof.
+    Source of truth: ~/.airdrop-agent/chain_map.json (origin -> chain). The map is filled when
+    a builder/operator assigns a chain to that site. With no entry, do not guess:
+    use the sepolia default and report `unresolved` so it shows up in the proof.
     """
     import json as _json
     from urllib.parse import urlsplit
@@ -251,13 +251,13 @@ def _rpc_url(chain: str) -> str:
 
 
 def _receipt(chain: str, tx: str, timeout: int = 20) -> dict:
-    """Baca receipt sendiri; `confirmed: true` dari wallet bridge bukan bukti status.
+    """Read the receipt ourselves; `confirmed: true` from the wallet bridge is not status proof.
 
-    Tanpa ini, tx yang revert (status 0x0) tetap dianggap selesai oleh `verify: tx`.
+    Without this, a reverted tx (status 0x0) still counts as done for `verify: tx`.
     """
     url = _rpc_url(chain)
     if not url:
-        return {"ok": False, "why": "rpc tidak diketahui"}
+        return {"ok": False, "why": "rpc unknown"}
     try:
         r = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionReceipt",
                                      "params": [tx]}, timeout=timeout)
@@ -265,7 +265,7 @@ def _receipt(chain: str, tx: str, timeout: int = 20) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "why": f"rpc error: {type(e).__name__}"}
     if not res:
-        return {"ok": False, "why": "receipt belum ada"}
+        return {"ok": False, "why": "receipt not there yet"}
     return {"ok": str(res.get("status")) == "0x1", "status": res.get("status"),
             "address": res.get("contractAddress")}
 
@@ -275,10 +275,10 @@ _WALLET_ENTRIES = ("MetaMask", "Browser wallet", "Injected", "Rabby", "Coinbase 
 
 
 async def _pick_wallet(b) -> dict:
-    """Klik jalur wallet milik situs: 'Use a wallet' -> entry EIP-6963.
+    """Click the site's own wallet path: 'Use a wallet' -> an EIP-6963 entry.
 
-    Tanpa ini setiap template harus mengarang dua klik DOM, dan situs yang mengubah label
-    membuat template mati. Toleran: entry yang tidak ada dilewati, connect tetap dicoba.
+    Without this every template has to invent two DOM clicks, and a site renaming a label
+    kills the template. Tolerant: a missing entry is skipped, connect is still attempted.
     """
     opened = None
     for label in _WALLET_PICK_ORDER:
@@ -372,44 +372,44 @@ async def _do_social(step: str, val: str, identity_id: str) -> dict:
     return {"skipped": kind}
 
 
-# Literal yang tidak boleh dihubungi step `api`. Step ini memakai `requests`
-# DARI PROSES AGENT, jadi ia tidak tunduk pada CORS seperti `page.evaluate`:
-# `api: {url: http://169.254.169.254/latest/meta-data/}` dulu benar-benar
-# mengembalikan kredensial cloud ke dalam DB bukti.
+# Literals the `api` step must never reach. This step uses `requests`
+# FROM THE AGENT PROCESS, so it is not bound by CORS the way `page.evaluate` is:
+# `api: {url: http://169.254.169.254/latest/meta-data/}` really did
+# return cloud credentials into the proof DB.
 _PRIVATE_HOSTS = {"localhost", "localhost.localdomain", "ip6-localhost", "metadata.google.internal"}
 
 
 def api_url_ok(url: str) -> str:
-    """Tolak step `api` ke loopback/link-local/jaringan privat. Return url apa adanya."""
+    """Reject an `api` step aimed at loopback/link-local/private networks. Returns the url unchanged."""
     import ipaddress
     from urllib.parse import urlparse
 
     raw = str(url or "").strip()
     if not raw:
-        raise Denied("api tanpa url")
+        raise Denied("api without a url")
     u = urlparse(raw)
     if u.scheme not in ("http", "https"):
-        raise Denied(f"api skema {u.scheme or '?'} tidak diizinkan")
+        raise Denied(f"api scheme {u.scheme or '?'} not allowed")
     host = (u.hostname or "").strip().rstrip(".").lower()
     if not host:
-        raise Denied("api tanpa host")
+        raise Denied("api without a host")
     if host in _PRIVATE_HOSTS or host.endswith(".local") or host.endswith(".internal"):
-        raise Denied(f"api ke host internal: {host}")
+        raise Denied(f"api to an internal host: {host}")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        # Bentuk singkat gaya inet_aton: "127.1", "10.1", "0x7f.1" tetap resolve
-        # ke loopback di OS Linux → wajib dinormalkan, bukan dianggap hostname.
+        # inet_aton shorthand: "127.1", "10.1", "0x7f.1" still resolve
+        # to loopback on Linux → they must be normalised, not treated as hostnames.
         ip = _ipv4_shorthand(host)
         if ip is None:
             return raw
     if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-        raise Denied(f"api ke IP privat: {host}")
+        raise Denied(f"api to a private IP: {host}")
     return raw
 
 
 def _ipv4_shorthand(host: str):
-    """`127.1` / `10.1` / `0x7f.1` → IPv4Address; bukan bentuk IPv4 → None."""
+    """`127.1` / `10.1` / `0x7f.1` → IPv4Address; not an IPv4 form → None."""
     import ipaddress
 
     parts = host.split(".")
@@ -447,7 +447,7 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
     if step == "accept_terms":
         out = await _accept_terms(b)
         if not out.get("ok"):
-            raise Denied(f"terms belum diterima (checked={out.get('checked')})")
+            raise Denied(f"terms not accepted yet (checked={out.get('checked')})")
         return out
     if step == "dismiss_overlays":
         return await _dismiss_overlays(b)
@@ -455,8 +455,8 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
         try:
             return await _click_topmost(b, str(val), timeout=timeout)
         except Denied:
-            # Baca ulang DOM: label tombol berubah (lightfaucet 11 Des) → LLM pilih
-            # dari kandidat yang benar-benar terlihat. Opt-in per template.
+            # Re-read the DOM: the button label changed (lightfaucet 11 Dec) → the LLM picks
+            # from candidates that are actually visible. Opt-in per template.
             fixed = await _llm_click_fix(b, str(val)) if q.get("allow_llm_retry") else None
             if not fixed:
                 raise
@@ -468,17 +468,17 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
             await b.click(text=val, exact=False, timeout=timeout)
         except Exception as e:  # noqa: BLE001
             msg = str(e)
-            # Overlay/portal menutupi tombol (LoopLabs 8 Des: "subtree intercepts
-            # pointer events"). Dulu satu klik gagal = quest mati. Sekarang: tutup
-            # overlay lalu klik elemen paling atas. Error lain tetap dilempar.
+            # An overlay/portal covers the button (LoopLabs 8 Dec: "subtree intercepts
+            # pointer events"). One failed click used to kill the quest. Now: dismiss the
+            # overlay then click the topmost element. Other errors are still raised.
             if "intercepts pointer events" not in msg and "Timeout" not in type(e).__name__:
                 raise
             await _dismiss_overlays(b)
             try:
                 await _click_topmost(b, val, timeout=timeout, attempts=3)
             except Denied:
-                # LLM recovery (opt-in): label salah/berubah → LLM pilih dari
-                # kandidat DOM. Hanya click; wallet/sign/tx tidak pernah.
+                # LLM recovery (opt-in): label wrong/changed → the LLM picks from the
+                # DOM candidates. Click only; never wallet/sign/tx.
                 fixed = await _llm_click_fix(b, val) if q.get("allow_llm_retry") else None
                 if not fixed:
                     raise
@@ -488,21 +488,21 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
             return {"clicked": val, "captcha": cap, "fallback": "topmost"}
         cap = await b.solve_captcha_if_present()
         if cap.get("state") == "solved":
-            # Captcha baru selesai setelah klik pertama (lightfaucet 10 Des:
-            # submit pertama cuma memunculkan hCaptcha). Klik sekali lagi supaya
-            # submit benar-benar membawa token — tanpa step tambahan di template.
+            # The captcha only finishes after the first click (lightfaucet 10 Dec:
+            # the first submit only surfaced the hCaptcha). Click once more so the
+            # submit actually carries the token — with no extra step in the template.
             await asyncio.sleep(1.2)
             try:
                 await b.click(text=val, exact=False, timeout=timeout)
-            except Exception:  # noqa: BLE001 — biarkan verify yang menilai
+            except Exception:  # noqa: BLE001 — let verify be the judge
                 pass
             return {"clicked": val, "captcha": cap, "reclicked": True}
         return {"clicked": val, "captcha": cap}
     if step == "click_optional":
-        # Untuk tombol yang HANYA muncul sekali (cookie banner, onboarding modal,
-        # tooltip "got it"). `click` biasa menunggu 15s lalu menggagalkan seluruh
-        # quest kalau elemennya sudah tidak ada — padahal quest-nya sehat, cuma
-        # idempoten. `checkin` sudah begini sejak awal; ini pasangannya.
+        # For buttons that appear ONLY once (cookie banner, onboarding modal,
+        # a "got it" tooltip). Plain `click` waits 15s then fails the whole
+        # quest if the element is gone — even though the quest is healthy, just
+        # idempotent. `checkin` has worked this way from the start; this is its partner.
         try:
             await b.click(text=val, exact=False, timeout=timeout)
             cap = await b.solve_captcha_if_present()
@@ -576,8 +576,8 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
             await b.fill(val.get("value", ""), selector=sel)
             return {"filled": sel}
         except Exception:  # noqa: BLE001
-            # Selektor lapuk → baca ulang DOM dan cari input alamat sendiri.
-            # Hanya untuk selector eksplisit yang gagal; error lain (value kosong) tetap naik.
+            # Stale selector → re-read the DOM and find the address input ourselves.
+            # Only for an explicit selector that failed; other errors (empty value) still propagate.
             alt = await _find_address_input(b) if q.get("allow_llm_retry") else None
             if not alt:
                 raise
@@ -653,7 +653,7 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
     if step == "api":
         import requests
 
-        api_url_ok(val.get("url"))  # Denied kalau menunjuk ke host internal/literal privat
+        api_url_ok(val.get("url"))  # Denied when it points at an internal host/private literal
         method = val.get("method", "GET").upper()
         r = requests.request(method, val["url"], headers=val.get("headers"), json=val.get("json"), timeout=30)
         return {"status": r.status_code, "body": r.text[:300]}
@@ -672,7 +672,7 @@ async def _do_step(b: Browser, step: str, val, identity_id: str, q: dict, proof:
             return {"checkin": val, "already": True}
     if step in ("follow", "like", "retweet", "post", "join", "react"):
         return await _do_social(step, val, identity_id)
-    # Custom step loader — "custom skill"-nya aa. Jatuh ke sini kalau bukan primitif DSL.
+    # Custom step loader — the "custom skill" plug of aa. Falls here when it is not a DSL primitive.
     from . import step_loader
     custom = await step_loader.dispatch(step, val, b, identity_id, q, proof)
     if custom is not None:
@@ -690,8 +690,8 @@ async def run(q: dict, identity_id: str, *, dry: bool = False, headless: bool = 
     if chain:
         if chain.strip().lower() == "auto":
             chain, chain_note = _chain_auto(q)
-            # Step tx/deploy/faucet membaca q["chain"], bukan variabel lokal — tanpa
-            # ditulis balik mereka menerima literal "auto" dan gagal.
+            # The tx/deploy/faucet steps read q["chain"], not the local variable — without
+            # writing it back they receive the literal "auto" and fail.
             q["chain"] = chain
         else:
             policy.chain(chain)
@@ -719,17 +719,17 @@ async def run(q: dict, identity_id: str, *, dry: bool = False, headless: bool = 
     pr = progress.Progress(progress.key(run_id, q["id"]))
     pr.begin(quest=q["id"], identity=identity_id, total=len(q["steps"]))
     db.event("quest", f"start {q['id']}", identity_id)
-    # Budget per kartu: tanpa blok `budget:` → activate() mematikan state (perilaku lama).
-    # Satu proses bisa menjalankan banyak quest (run_daily), jadi reset di tiap run.
+    # Per-card budget: no `budget:` block → activate() turns the state off (legacy behaviour).
+    # One process can run many quests (run_daily), so reset it on every run.
     budget.activate(q)
 
     try:
         if q.get("gate") or (policy.mode() == "safe" and q.get("platform") in adapters.GATED):
             payload = {"_kind": "quest", "quest_id": q["id"], "identity": identity_id}
-            gates.require("quest", f"Jalankan quest {q.get('name') or q['id']} di {q.get('platform')} "
-                                   f"({len(q['steps'])} langkah, chain {chain or '-'})", payload)
-        # Adapter dipilih di level quest, bukan level step: Browser dibuat sebelum
-        # step pertama dibaca, jadi `wallet: {adapter: retium}` harus diketahui di sini.
+            gates.require("quest", f"Run quest {q.get('name') or q['id']} on {q.get('platform')} "
+                                   f"({len(q['steps'])} steps, chain {chain or '-'})", payload)
+        # The adapter is chosen at quest level, not step level: the Browser is built before
+        # the first step is read, so `wallet: {adapter: retium}` must be known here.
         want_retium = any(
             isinstance(v, dict) and str(v.get("adapter", "")).lower() == "retium"
             for raw in q.get("steps") or []
@@ -811,9 +811,9 @@ async def run(q: dict, identity_id: str, *, dry: bool = False, headless: bool = 
                         "next": ["finish the manual step in the browser profile, then re-run",
                                  "aa quest run " + q["id"]]}
 
-            # `verify: proof` — quest yang kerjanya lewat SDK/HTTP (nol sinyal di
-            # halaman). Custom step yang menandai `verified` setelah buktinya
-            # dikonfirmasi (ASCI: deploy+send mined, errored=false).
+            # `verify: proof` — a quest whose work goes through an SDK/HTTP (zero on-page
+            # signal). A custom step marks `verified` once its proof is
+            # confirmed (ASCI: deploy+send mined, errored=false).
             if str(q.get("verify") or "").lower() == "proof":
                 outs = [p.get("out") for p in proof
                         if isinstance(p.get("out"), dict) and "verified" in p["out"]]
@@ -821,15 +821,15 @@ async def run(q: dict, identity_id: str, *, dry: bool = False, headless: bool = 
                 ev = outs[-1] if outs else {}
                 verdict = {"state": verify.VERIFIED if okp else verify.UNVERIFIED,
                            "reason": (ev.get("reason") or f"proof: {len(outs)} custom step(s)") if okp
-                                     else (ev.get("reason") or "custom step tidak melaporkan verified"),
+                                     else (ev.get("reason") or "custom step did not report verified"),
                            "done_markers": [str(ev.get("deploy") or ""), str(ev.get("send") or "")] if okp else [],
                            "blocked_markers": [] if okp else ["proof-missing"],
                            "evidence": ev}
                 if proof and isinstance(proof[-1], dict) and "verify" in proof[-1]:
                     proof[-1]["verify"] = verdict
 
-            # `verify: tx` — bukti quest ini adalah receipt on-chain, bukan teks halaman.
-            # Tanpa ini quest deploy selalu berakhir `unverified` walau tx sukses.
+            # `verify: tx` — this quest's proof is the on-chain receipt, not page text.
+            # Without it a deploy quest always ended `unverified` even when the tx succeeded.
             if str(q.get("verify") or "").lower() == "tx":
                 hits = [p.get("out") for p in proof
                         if isinstance(p.get("out"), dict) and (p["out"].get("tx") or p["out"].get("hash"))]
@@ -839,13 +839,13 @@ async def run(q: dict, identity_id: str, *, dry: bool = False, headless: bool = 
                     state_ok = rc.get("ok")
                     verdict = {"state": verify.VERIFIED if state_ok else verify.UNVERIFIED,
                                "reason": (f"tx receipt: {tx} (status {rc.get('status')})" if state_ok
-                                          else f"tx {tx} tidak sukses: {rc.get('why') or rc.get('status')}"),
+                                          else f"tx {tx} did not succeed: {rc.get('why') or rc.get('status')}"),
                                "done_markers": [str(tx)] if state_ok else [],
                                "blocked_markers": [] if state_ok else ["tx-reverted"],
                                "evidence": {"tx": tx, **rc}}
-                    # Bukti yang dibaca audit adalah proof, bukan variabel lokal:
-                    # tulis verdict tx ke entry verify terakhir supaya tidak tampak
-                    # "completion marker appeared" pada run yang sebenarnya tx.
+                    # The evidence an audit reads is proof, not a local variable:
+                    # write the tx verdict into the last verify entry so it does not look like
+                    # "completion marker appeared" on a run that was really a tx.
                     if proof and isinstance(proof[-1], dict) and "verify" in proof[-1]:
                         proof[-1]["verify"] = verdict
 

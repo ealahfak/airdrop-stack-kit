@@ -4,19 +4,19 @@ import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
 
-// V1 gerbang validasi: kartu `valid` (dari 🚀 Auto) TIDAK langsung masuk antrean.
-// Di sini operator bisa (a) minta validator memeriksa kartu — satu pekerjaan pada satu
-// waktu, (b) mempromosikan ke `acc` setelah verdict ready, (c) membatalkan.
-// Sumber kebenaran verdict: settings `validate:<id>` yang ditulis scripts/hat-validate.py.
-// Lock: settings `validate_busy` — satu baris, tanpa tabel baru.
+// V1 validation gate: a `valid` card (from 🚀 Auto) does NOT go straight into the queue.
+// Here the operator can (a) ask the validator to check a card — one job at a
+// time, (b) promote to `acc` once the verdict is ready, (c) cancel.
+// Source of truth for the verdict: the `validate:<id>` setting written by scripts/hat-validate.py.
+// Lock: the `validate_busy` setting — one row, no new table.
 
 const ROOT = process.env.HAT_REPO_DIR ?? path.resolve(process.cwd());
 const PY = "/usr/bin/python3";
 const SCRIPT = path.join(ROOT, "scripts", "hat-validate.py");
-const STALE_S = 1800; // 30 menit → lock dianggap mati
+const STALE_S = 1800; // 30 minutes → the lock counts as dead
 const DB = path.join(ROOT, "data", "airdrop.db");
-// Builder = script repo (hat-build-template.py), bukan sesi agent interaktif:
-// eskalasi memakai lane LLM in-process yang sudah terbukti (scripts/provider_chain.py).
+// Builder = a repo script (hat-build-template.py), not an interactive agent session:
+// escalation uses the proven in-process LLM lane (scripts/provider_chain.py).
 const BUILDER = path.join(ROOT, "scripts", "hat-build-template.py");
 
 type Busy = { state: "idle" | "running"; id?: number; name?: string; pid?: number; started_at?: string; log?: string };
@@ -33,7 +33,7 @@ function readBusy(): Busy {
     const b = JSON.parse(raw) as Busy;
     if (b.state === "running" && b.started_at) {
       const age = (Date.now() - Date.parse(b.started_at)) / 1000;
-      if (age > STALE_S) return { state: "idle" }; // watchdog lembut saat dibaca
+      if (age > STALE_S) return { state: "idle" }; // soft watchdog on read
     }
     return b;
   } catch {
@@ -48,8 +48,8 @@ function parseValidate(id: number) {
 }
 
 export async function GET() {
-  // Lepas lock basi dengan menulis balik, supaya UI tidak "disabled" selamanya
-  // walau proses anak mati (kill -9 / gateway restart).
+  // Release a stale lock by writing back, so the UI is not "disabled" forever
+  // even when the child process died (kill -9 / gateway restart).
   const raw = sGet("validate_busy");
   let busy = readBusy();
   if (raw && busy.state === "idle") sSet("validate_busy", JSON.stringify({ state: "idle" }));
@@ -72,54 +72,54 @@ export async function POST(req: Request) {
   }
   const id = Number(body.id);
   if (!id || !["run", "promote", "cancel", "build"].includes(action)) {
-    return NextResponse.json({ error: "id + action (run|build|promote|cancel) wajib" }, { status: 400 });
+    return NextResponse.json({ error: "id + action (run|build|promote|cancel) required" }, { status: 400 });
   }
   const card = db.prepare("SELECT id,name,status FROM opportunities WHERE id=?").get(id) as
     | { id: number; name: string; status: string } | undefined;
-  if (!card) return NextResponse.json({ error: "kartu nggak ada" }, { status: 404 });
+  if (!card) return NextResponse.json({ error: "card not found" }, { status: 404 });
 
   if (action === "promote") {
-    if (card.status !== "valid") return NextResponse.json({ error: "kartu bukan status valid" }, { status: 400 });
+    if (card.status !== "valid") return NextResponse.json({ error: "card is not in valid status" }, { status: 400 });
     const v = parseValidate(id) as { verdict?: string } | null;
-    if (v?.verdict !== "ready") return NextResponse.json({ error: "belum ready — jalankan validasi dulu" }, { status: 409 });
+    if (v?.verdict !== "ready") return NextResponse.json({ error: "not ready yet — run validation first" }, { status: 409 });
     db.prepare("UPDATE opportunities SET status='acc', updated_at=? WHERE id=? AND status='valid'")
       .run(new Date().toISOString(), id);
     return NextResponse.json({ ok: true, status: "acc" });
   }
 
   if (action === "cancel") {
-    if (card.status !== "valid") return NextResponse.json({ error: "kartu bukan status valid" }, { status: 400 });
+    if (card.status !== "valid") return NextResponse.json({ error: "card is not in valid status" }, { status: 400 });
     db.prepare("UPDATE opportunities SET status='new', updated_at=? WHERE id=? AND status='valid'")
       .run(new Date().toISOString(), id);
     return NextResponse.json({ ok: true, status: "new" });
   }
 
-  // action === "build" — jalankan builder LLM untuk MEMBUAT template.
-  // Dipakai saat verdict no_template: validator deterministik tidak bisa mengarang
-  // template, agent yang menulis YAML lalu memanggil validator lagi.
+  // action === "build" — run the LLM builder to CREATE a template.
+  // Used on a no_template verdict: the deterministic validator cannot invent a
+  // template, so the agent writes YAML and then calls the validator again.
   if (action === "build") {
-    if (card.status !== "valid") return NextResponse.json({ error: "kartu bukan status valid" }, { status: 400 });
-    if (!fs.existsSync(BUILDER)) return NextResponse.json({ error: `builder tidak ada: ${BUILDER}` }, { status: 500 });
+    if (card.status !== "valid") return NextResponse.json({ error: "card is not in valid status" }, { status: 400 });
+    if (!fs.existsSync(BUILDER)) return NextResponse.json({ error: `builder missing: ${BUILDER}` }, { status: 500 });
     db.prepare("BEGIN IMMEDIATE").run();
     try {
       const cur = readBusy();
       if (cur.state === "running") {
         db.prepare("ROLLBACK").run();
-        return NextResponse.json({ error: `sedang dikerjakan: ${cur.name ?? cur.id}`, busy: cur }, { status: 409 });
+        return NextResponse.json({ error: `already running: ${cur.name ?? cur.id}`, busy: cur }, { status: 409 });
       }
       sSet("validate_busy", JSON.stringify({ state: "running", id, name: card.name, started_at: new Date().toISOString() }));
       db.prepare("COMMIT").run();
     } catch (e) {
-      try { db.prepare("ROLLBACK").run(); } catch { /* sudah */ }
-      return NextResponse.json({ error: `gagal ambil lock: ${(e as Error).message}` }, { status: 500 });
+      try { db.prepare("ROLLBACK").run(); } catch { /* done */ }
+      return NextResponse.json({ error: `failed to take lock: ${(e as Error).message}` }, { status: 500 });
     }
     const logDir = path.join(ROOT, "data", "logs");
     fs.mkdirSync(logDir, { recursive: true });
     const logPath = path.join(logDir, `hat-build-${id}.log`);
     let pid: number | undefined;
     try {
-      // `rewrite: true` → builder membackup + menghapus template lama (3 lapis) lalu
-      // membangun ulang dengan alasan gagal runtime sebagai konteks (item 4, 7 Des).
+      // `rewrite: true` → the builder backs up + deletes the old template (3 layers) then
+      // rebuilds it with the runtime failure reason as context (item 4, 7 Dec).
       const extra = body.rewrite === true ? " --rewrite" : "";
       const child = spawn("/bin/bash", ["-lc", `exec "${PY}" "${BUILDER}" --id ${id}${extra} >> "${logPath}" 2>&1`], {
         detached: true,
@@ -131,26 +131,26 @@ export async function POST(req: Request) {
       child.unref();
     } catch (e) {
       sSet("validate_busy", JSON.stringify({ state: "idle" }));
-      return NextResponse.json({ error: `spawn builder gagal: ${(e as Error).message}` }, { status: 500 });
+      return NextResponse.json({ error: `spawn builder failed: ${(e as Error).message}` }, { status: 500 });
     }
     const b = readBusy();
     sSet("validate_busy", JSON.stringify({ ...b, pid, log: logPath, mode: "build" }));
     return NextResponse.json({ ok: true, build: { id, name: card.name, pid, log: logPath } }, { status: 202 });
   }
 
-  // action === "run" — single-flight GLOBAL (klik satu kartu mematikan tombol lain)
-  if (card.status !== "valid") return NextResponse.json({ error: "kartu bukan status valid" }, { status: 400 });
-  if (!fs.existsSync(SCRIPT)) return NextResponse.json({ error: `validator tidak ada: ${SCRIPT}` }, { status: 500 });
+  // action === "run" — GLOBAL single-flight (clicking one card disables the other buttons)
+  if (card.status !== "valid") return NextResponse.json({ error: "card is not in valid status" }, { status: 400 });
+  if (!fs.existsSync(SCRIPT)) return NextResponse.json({ error: `validator missing: ${SCRIPT}` }, { status: 500 });
 
   // Titik atomik: BEGIN IMMEDIATE mencegah dua tab menulis lock bersamaan.
-  // Penjagaan di UI saja tidak cukup — dua tab bisa menekan tombol di milidetik sama.
+  // A UI guard alone is not enough — two tabs can hit the button in the same millisecond.
   db.prepare("BEGIN IMMEDIATE").run();
   try {
     const cur = readBusy();
     if (cur.state === "running") {
       db.prepare("ROLLBACK").run();
       return NextResponse.json(
-        { error: `sedang dikerjakan: ${cur.name ?? cur.id}`, busy: cur },
+        { error: `already running: ${cur.name ?? cur.id}`, busy: cur },
         { status: 409 },
       );
     }
@@ -158,19 +158,19 @@ export async function POST(req: Request) {
     sSet("validate_busy", JSON.stringify({ state: "running", id, name: card.name, started_at: started }));
     db.prepare("COMMIT").run();
   } catch (e) {
-    try { db.prepare("ROLLBACK").run(); } catch { /* sudah di-rollback */ }
-    return NextResponse.json({ error: `gagal ambil lock: ${(e as Error).message}` }, { status: 500 });
+    try { db.prepare("ROLLBACK").run(); } catch { /* already rolled back */ }
+    return NextResponse.json({ error: `failed to take lock: ${(e as Error).message}` }, { status: 500 });
   }
 
   const logDir = path.join(ROOT, "data", "logs");
   fs.mkdirSync(logDir, { recursive: true });
   const logPath = path.join(logDir, `hat-validate-${id}.log`);
   const fd = fs.openSync(logPath, "a");
-  fs.writeSync(fd, `\n=== ${new Date().toISOString()} validasi kartu ${id} (${card.name}) ===\n`);
+  fs.writeSync(fd, `\n=== ${new Date().toISOString()} validating card ${id} (${card.name}) ===\n`);
 
   let pid: number | undefined;
   try {
-    // setsid: proses anak lepas dari lifecycle request/service tracker.
+    // setsid: the child process detaches from the request/service-tracker lifecycle.
     const child = spawn("/usr/bin/setsid", [PY, SCRIPT, "--id", String(id)], {
       detached: true, stdio: ["ignore", fd, fd], cwd: ROOT,
     });
@@ -179,7 +179,7 @@ export async function POST(req: Request) {
   } catch (e) {
     fs.closeSync(fd);
     sSet("validate_busy", JSON.stringify({ state: "idle" }));
-    return NextResponse.json({ error: `spawn gagal: ${(e as Error).message}` }, { status: 500 });
+    return NextResponse.json({ error: `spawn failed: ${(e as Error).message}` }, { status: 500 });
   }
   fs.closeSync(fd);
 

@@ -5,7 +5,7 @@ import { screenMessage, lastGate, sameProject, primaryFirst, type BuzzInput } fr
 import { sendTelegram, cardMessage } from "@/lib/notify";
 
 // Jalur poll utama F1 (Bearer cron): archive whitelist → screening heuristik →
-// kartu Peluang (dedup nama-containment) → notif TG tier S/A.
+// Opportunities cards (name-containment dedup) → TG notification for tier S/A.
 export async function POST() {
   const monitored = db.prepare("SELECT COUNT(*) n FROM settings WHERE key LIKE 'monitored_chat:%'").get() as { n: number };
   const result = await pollChats();
@@ -13,15 +13,15 @@ export async function POST() {
   if (result.sessionLost) alerts.push("Sesi userbot hilang — re-login perlu");
   if (result.error) alerts.push(result.error);
 
-  // arsip utk buzz: pesan 7 hari terakhir (retensi memangkas sisanya) — cutoff
+  // archive for buzz: messages from the last 7 days (retention trims the rest) — cutoff
   // ISO dihitung di JS; messages.date = ISO 'T' format, datetime('now') space-format beda
   const archive = db
     .prepare("SELECT text, chat, reactions, replies FROM messages WHERE date > ?")
     .all(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()) as BuzzInput[];
 
   let cards = 0, notifs = 0, notifFailed = 0;
-  // P3 (9 Des): jejak reject. Pesan yang gugur TIDAK hilang tanpa catatan —
-  // gate, teks, dan status rescued disimpan supaya bisa diaudit & dihitung.
+  // P3 (9 Dec): reject trail. A rejected message does NOT disappear without a record —
+  // the gate, the text and the rescued flag are stored so it can be audited & counted.
   const rejects: Array<{ chat: string; msg_id: number; text: string; urls: string[]; gate: string; date: Date }> = [];
   const markReject = (m: { chat: string; id: number; text: string; urls?: string[]; date?: Date }, gate: string) => {
     db.prepare(
@@ -30,9 +30,9 @@ export async function POST() {
     ).run(m.chat, m.id, gate || "unknown", (m.text ?? "").slice(0, 2000), new Date().toISOString());
     rejects.push({ chat: m.chat, msg_id: m.id, text: m.text ?? "", urls: m.urls ?? [], gate: gate || "unknown", date: m.date ?? new Date() });
   };
-  // A5/F2: anti double-scan — kalau driver=radar, poll JANGAN screen chat yang
-  // sudah jadi sumber radar aa (radar_sources.yaml). Radar & poll = dua lensa;
-  // satu chat tak boleh lahir dua kali dari dua driver.
+  // A5/F2: anti double-scan — when driver=radar, poll must NOT screen chats that
+  // already feed radar aa (radar_sources.yaml). Radar & poll = two lenses;
+  // one chat must not be born twice from two drivers.
   let radarChats: Set<string> | null = null;
   const driverRow = db.prepare("SELECT value FROM settings WHERE key='driver'").get() as { value?: string } | undefined;
   if (driverRow?.value === "radar") {
@@ -54,20 +54,20 @@ export async function POST() {
           }
         }
       }
-    } catch { /* akses file gagal → radarChats tetap null = jangan skip (aman) */ }
+    } catch { /* file access failed → radarChats stays null = do not skip (safe) */ }
   }
   for (const m of result.messages) {
-    // A5: skip chat yang jadi sumber radar (hanya saat driver=radar)
+    // A5: skip chats that feed the radar (only when driver=radar)
     if (radarChats && m.chat && radarChats.has(String(m.chat).replace(/^@/, "").toLowerCase() ?? "")) continue;
     const v = screenMessage(m.text, archive, m.urls);
     if (!v) { markReject(m, lastGate()); continue; }
-    // dedup lapis 1 — tg_msg_id: SATU pesan Telegram = SATU kartu. Ini kunci
-    // yang tidak bisa berubah; nama & links bisa (rename/rescore), jadi dedup
-    // berbasis nama saja pernah meloloskan 3 kartu dari satu pesan (95828).
+    // dedup layer 1 — tg_msg_id: ONE Telegram message = ONE card. This key
+    // cannot change; names & links can (rename/rescore), so dedup
+    // based on names alone once let 3 cards out of one message (95828).
     const sameMsg = db.prepare("SELECT 1 FROM opportunities WHERE tg_msg_id = ? LIMIT 1").get(m.id);
     if (sameMsg) continue;
-    // dedup lapis 2 — nama containment ATAU host proyek sama (pelajaran v1:
-    // grouping S6). AUDIT F1 30 Nov: dulu nama saja → 16 host punya >1 kartu
+    // dedup layer 2 — name containment OR same project host (the v1 lesson:
+    // S6 grouping). AUDIT F1 30 Nov: names only before → 16 hosts had >1 card
     // (ATLAS vs Globemarkets, TRAC/TNK/TAP di faucet.trac.network).
     const existing = db.prepare("SELECT id, name, links_json FROM opportunities").all() as Array<{
       id: number; name: string; links_json: string | null;
@@ -83,35 +83,35 @@ export async function POST() {
     ).run(m.id, m.chat, v.name, v.tier, JSON.stringify(primaryFirst(v.link, v.links)), m.text, v.quest_type, new Date().toISOString(), new Date().toISOString());
     cards++;
     if (v.tier === "S" || v.tier === "A") {
-      // AUDIT F1: dulu `&&` pendek — kalau sendTelegram balik false, notif
-      // hilang TANPA jejak (nol alert, nol log). Sekarang dihitung & dilaporkan.
+      // AUDIT F1: the `&&` used to short-circuit — when sendTelegram returned false the notification
+      // vanished WITHOUT a trace (no alert, no log). Now it is counted & reported.
       if (await sendTelegram(cardMessage({ ...v, body: m.text, chat: m.chat }))) notifs++;
       else notifFailed++;
     }
   }
-  // P2 (9 Des): lapisan LLM penyelamat — hanya untuk pesan yang BARU gugur di
-  // siklus ini (maks 25). Gate tetap penentu utama; LLM cuma memeriksa ulang.
+  // P2 (9 Dec): the LLM rescue layer — only for messages that JUST failed in
+  // this cycle (max 25). The gate still decides; the LLM only takes a second look.
   let rescued = 0, llmCalls = 0;
   const llmOn = (db.prepare("SELECT value FROM settings WHERE key='llm_func_screen'").get() as { value?: string } | undefined)?.value;
-  // Hanya pesan <=14 hari: "penyelamat" untuk peluang yang masih bisa digarap,
-  // bukan arkeologi airdrop mati yang akan bikin kartu basi.
+  // Only messages <=14 days old: a "rescue" for opportunities still worth working,
+  // not archaeology of dead airdrops that would only produce stale cards.
   const fresh = rejects.filter((r) => r.date.getTime() > Date.now() - 14 * 24 * 60 * 60 * 1000);
   if (llmOn === "1" && fresh.length) {
     try {
       const out = await llmRescue(fresh.slice(0, 25), archive);
       rescued = out.rescued; llmCalls = out.calls;
       if (rescued) {
-        // kartu hasil rescue tetap dihitung & dinotifikasi sama seperti jalur normal
+        // rescued cards are still counted & notified just like the normal path
         for (const r of out.carded) { cards++; if (r.notified) notifs++; else if (r.tier === "S" || r.tier === "A") notifFailed++; }
       }
     } catch (e) {
-      alerts.push(`llm rescue gagal: ${(e as Error).message.slice(0, 80)}`);
+      alerts.push(`llm rescue failed: ${(e as Error).message.slice(0, 80)}`);
     }
   }
-  if (notifFailed) alerts.push(`notif S/A gagal terkirim: ${notifFailed}`);
+  if (notifFailed) alerts.push(`S/A notification failed to send: ${notifFailed}`);
 
-  // P1-7: job_ok HANYA kalau poll benar-benar sehat. Sesi hilang / error =
-  // jangan klaim hidup — heartbeat & digest baca key ini.
+  // P1-7: job_ok ONLY when the poll is genuinely healthy. Lost session / error =
+  // do not claim alive — the heartbeat & digest read this key.
   const healthy = !result.sessionLost && !result.error;
   if (healthy) {
     db.prepare(
@@ -145,9 +145,9 @@ export async function POST() {
 
 type RejectCand = { chat: string; msg_id: number; text: string; urls: string[]; gate: string };
 
-/** Jalankan scripts/hat-screen-llm.py untuk pesan yang gugur gate. Anak proses
- *  mati/timeout = nol rescue (poll tetap sukses). Link hasil LLM dibatasi ke URL
- *  yang benar-benar ada di teks/entities — nol link fantasi. */
+/** Run scripts/hat-screen-llm.py for messages that failed the gate. Child process
+ *  dead/timeout = zero rescue (the poll still succeeds). Links from the LLM are limited to URLs
+ *  actually present in the text/entities — zero fantasy links. */
 async function llmRescue(cands: RejectCand[], archive: BuzzInput[]) {
   const { spawn } = await import("child_process");
   const path = await import("path");

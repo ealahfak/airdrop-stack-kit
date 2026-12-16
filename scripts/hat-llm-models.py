@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Simpan katalog model provider LLM ke tabel settings, supaya dropdown Setelan
-tidak basi saat katalog upstream berubah.
+"""Store the LLM provider model catalog in the settings table so the Settings dropdown
+does not go stale when the upstream catalog changes.
 
-Menulis: settings['llm_models:<provider>'] = JSON array nama model (urut),
-         settings['llm_models_at:<provider>'] = ISO UTC waktu ambil.
-UI membaca dua key itu (GET /api/settings/llm mengembalikan semua key llm_*);
-kalau kosong/gagal, UI pakai daftar cadangan yang di-hardcode.
+Writes: settings['llm_models:<provider>'] = JSON array of model names (sorted),
+        settings['llm_models_at:<provider>'] = ISO UTC fetch time.
+The UI reads those two keys (GET /api/settings/llm returns every llm_* key);
+if empty/failed, the UI falls back to its hardcoded fallback list.
 
-Provider yang /v1/models-nya 404 (provider-a) dilewati tanpa error — daftar
-cadangannya tetap dipakai UI.
+Providers whose /v1/models returns 404 (provider-a) are skipped without an error —
+the UI keeps using their fallback list.
 """
 import json
 import os
@@ -24,7 +24,7 @@ sys.path.insert(0, "./scripts")
 import provider_chain as pc  # noqa: E402
 
 DB = os.environ.get("HAT_DB", "./data/airdrop.db")
-UA = "Mozilla/5.0"  # WAF provider menolak UA Python-urllib
+UA = "Mozilla/5.0"  # provider WAF rejects the Python-urllib UA
 
 
 def fetch(name: str) -> list[str]:
@@ -32,7 +32,7 @@ def fetch(name: str) -> list[str]:
     base = p["base"].split("/chat/completions")[0]
     key = os.environ.get(p["key_env"], "")
     if not key:
-        raise RuntimeError(f"{p['key_env']} kosong")
+        raise RuntimeError(f"{p['key_env']} is empty")
     req = urllib.request.Request(
         base + "/models",
         headers={"Authorization": f"Bearer {key}", "User-Agent": UA},
@@ -51,25 +51,25 @@ def main() -> int:
             models = fetch(name)
         except (urllib.error.HTTPError, urllib.error.URLError, RuntimeError,
                 json.JSONDecodeError, KeyError) as e:
-            print(f"  • {name}: gagal ({type(e).__name__}: {str(e)[:60]}) — daftar lama dibiarkan")
+            print(f"  • {name}: failed ({type(e).__name__}: {str(e)[:60]}) — keeping the old list")
             continue
         if not models:
-            print(f"  • {name}: katalog kosong — daftar lama dibiarkan")
+            print(f"  • {name}: empty catalog — keeping the old list")
             continue
         c.execute("INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)",
                   (f"llm_models:{name}", json.dumps(models)))
         c.execute("INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)",
                   (f"llm_models_at:{name}", now))
         ok += 1
-        print(f"  • {name}: {len(models)} model disimpan")
+        print(f"  • {name}: {len(models)} models stored")
     c.commit()
     c.close()
-    print(f"katalog model: {ok}/3 provider diperbarui")
-    # job terjadwal wajib lapor sehat — tanpa ini gate F0-C menandainya
-    # "dijadwalkan tapi tanpa ambang" dan job bisa mati senyap.
+    print(f"model catalog: {ok}/3 providers updated")
+    # scheduled jobs must report health — without this the F0-C gate flags it
+    # as "scheduled but has no threshold" and the job can die silently.
     mark("llm-models", True, f"ok={ok}/3")
-    # Semua gagal = upstream sedang rusak; jangan bunyi alarm (cron 6 jam),
-    # cukup exit 0 supaya tidak dianggap job rusak. Daftar lama tetap dipakai.
+    # All failed = upstream is broken; don't fire the alarm (6-hourly cron),
+    # just exit 0 so it isn't treated as a broken job. The old list stays in use.
     return 0
 
 

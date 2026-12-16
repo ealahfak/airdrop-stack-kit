@@ -6,8 +6,8 @@ import path from "path";
 import { AA_HOME, AA_BIN } from "@/lib/aaHome";
 
 const execFileP = promisify(execFile);
-// Helper aa — seluruh operasi melalui CLI (aa) supaya satu sumber kebenaran
-// (kontrak envelope), bukan membaca file internal.
+// aa helper — every operation goes through the CLI (aa) so there is one source of truth
+// (the envelope contract), not by reading internal files.
 
 async function aa(args: string[]): Promise<{ ok: boolean; data: any; error?: string }> {
   try {
@@ -18,7 +18,7 @@ async function aa(args: string[]): Promise<{ ok: boolean; data: any; error?: str
     const j = JSON.parse(stdout);
     return { ok: !!j.ok, data: j.data ?? null, error: j.error ?? undefined };
   } catch (e: any) {
-    // aa envelope bisa balik JSON walau exit != 0 (Denied dsb)
+    // the aa envelope can still return JSON when exit != 0 (Denied etc.)
     if (e.stdout) {
       try {
         const j = JSON.parse(e.stdout);
@@ -29,7 +29,7 @@ async function aa(args: string[]): Promise<{ ok: boolean; data: any; error?: str
   }
 }
 
-// Ringkas state aa untuk dashboard (nol sekret; gate hanya jumlah+umur, kode tetap via TG).
+// Summarise aa state for the dashboard (no secrets; the gate shows only count+age, the code stays on TG).
 export async function GET() {
   const mode = await aa(["mode"]);
   const status = await aa(["status"]);
@@ -47,7 +47,7 @@ export async function GET() {
     }, {});
   } catch {}
 
-  // gate pending: baca DB aa read-only
+  // pending gate: read the aa DB read-only
   let gatesPending = 0;
   try {
     const db = new (await import("better-sqlite3").then((m) => m.default))(

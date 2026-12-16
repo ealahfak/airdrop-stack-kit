@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * Gate regresi screener peluang — V1 vs V2 pada korpus arsip yang SAMA.
+ * Opportunity-screener regression gate — V1 vs V2 over the SAME archive corpus.
  *
- * Kenapa ada: port V1→V2 diklaim "PORT V1" di banyak tempat, tapi klaim itu
- * tidak pernah diukur. Gate ini mengukur 3 hal yang bisa memburuk tanpa error:
+ * Why it exists: the V1→V2 port claims "PORT V1" in many places, but that claim
+ * was never measured. This gate measures 3 things that can degrade without error:
  *
- *   A. COVERAGE  — peluang yang V2 buang tapi V1 tangkap (kehilangan diam-diam)
- *   B. QUEST_TYPE — kartu yang jenis garapannya beda dari V1 (salah kategori)
- *   C. NAME      — kartu yang namanya ticker token / bukan identitas proyek
+ *   A. COVERAGE  — opportunities V2 drops but V1 caught (silent loss)
+ *   B. QUEST_TYPE — cards whose quest kind differs from V1 (wrong category)
+ *   C. NAME      — cards named after a token ticker / not a project identity
  *
- * Ambang: A harus 0 (V2 tidak boleh lebih buruk dari V1 dalam menangkap),
- * B harus <= 5% kartu, C harus 0 untuk ticker yang muncul sebagai $TICKER.
+ * Thresholds: A must be 0 (V2 may not catch less than V1),
+ * B must be <= 5% of cards, C must be 0 for tickers that appear as $TICKER.
  *
- * Pakai:  npx tsx scripts/gate-screen-regression.ts [--json]
- * Exit:   0 = lolos, 1 = ada regresi
+ * Usage:  npx tsx scripts/gate-screen-regression.ts [--json]
+ * Exit:   0 = pass, 1 = regression
  */
 import db from "../src/lib/db";
 import {
@@ -22,10 +22,9 @@ import {
   type BuzzInput,
 } from "../src/lib/screen";
 
-/* ── salinan PERSIS screener peluang V1 (airdrop-tracker/src/lib/news.ts) ──
-   Disalin, bukan diimpor: V1 punya dependensi db/llm yang tidak boleh
-   dijalankan di proses V2. Setiap perubahan di sini harus dicocokkan ulang
-   dengan sumber V1. */
+/* ── EXACT copy of the V1 opportunity screener (airdrop-tracker/src/lib/news.ts) ──
+   Copied, not imported: V1 pulls db/llm dependencies that must not run inside
+   the V2 process. Every change here has to be re-checked against the V1 source. */
 const V1_OPPO =
   /airdrop|testnet|quest|galxe|zealy|layer3|points?|faucet|farming|incentive|campaign|early ?access|whitelist|waitlist|mainnet|tge|presale|interaction|task|agentic|mint|\.ai\b/i;
 const V1_NAME_DENY = new Set([
@@ -82,7 +81,7 @@ function v1Heuristic(text: string): { name: string; link: string } | null {
         name = root.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
       }
     } catch {
-      /* link rusak */
+      /* broken link */
     }
   }
   if (!name) {
@@ -107,22 +106,22 @@ function v1QuestType(text: string): string {
   return "other";
 }
 
-/* ── kasus only-V1 yang SUDAH DITINJAU dan memang harus ditolak V2 ──────
- * V1 menerima nama tool/platform sebagai "proyek" — itu bug V1, bukan
- * keunggulan. Didaftarkan eksplisit supaya penolakan ini jadi KEPUTUSAN
- * tercatat, bukan kebetulan: kalau muncul only-V1 baru di luar daftar ini,
- * gate gagal dan harus ditinjau manusia. */
+/* ── only-V1 cases ALREADY REVIEWED that V2 is right to reject ─────────
+ * V1 accepted a tool/platform name as a "project" — that is a V1 bug, not an
+ * advantage. Listed explicitly so each rejection is a RECORDED DECISION rather
+ * than a coincidence: a new only-V1 outside this list fails the gate for a
+ * human to review. */
 const REVIEWED_V1_FALSE_POSITIVE: Array<{ name: string; why: string }> = [
-  { name: "Sol Incinerator", why: "tool pemeriksa airdrop, bukan proyek" },
-  { name: "Taskonx", why: "platform quest, nama proyek ada di path" },
-  { name: "Forms", why: "link Google Forms, bukan identitas proyek" },
-  // V1 menamai kartu dari PLATFORM quest-nya. "Zealy x MEXC Prize Pool" →
-  // proyeknya MEXC, Zealy cuma tempat questboard-nya (zealy.io/cw/mexc/...).
-  // Sama kelasnya dengan Taskonx/Galxe — GENERIC_WORDS sudah memuatnya.
-  { name: "Zealy", why: "platform quest (zealy.io/cw/mexc), proyeknya MEXC" },
+  { name: "Sol Incinerator", why: "airdrop checker tool, not a project" },
+  { name: "Taskonx", why: "quest platform, the project name sits in the path" },
+  { name: "Forms", why: "Google Forms link, not a project identity" },
+  // V1 names the card after the quest PLATFORM. "Zealy x MEXC Prize Pool" →
+  // the project is MEXC, Zealy is only where the questboard lives (zealy.io/cw/mexc/...).
+  // Same class as Taskonx/Galxe — GENERIC_WORDS already covers it.
+  { name: "Zealy", why: "quest platform (zealy.io/cw/mexc), the project is MEXC" },
 ];
 
-/* ── jalankan ─────────────────────────────────────────────────────────── */
+/* ── run ──────────────────────────────────────────────────────────────── */
 const LIMIT = Number(process.env.GATE_LIMIT ?? 400);
 const rows = db
   .prepare("SELECT text FROM messages ORDER BY date DESC LIMIT ?")
@@ -149,13 +148,13 @@ for (const r of rows) {
   if (!b) continue;
   cards++;
 
-  // B. quest_type — dinilai ARAH, bukan cuma dihitung.
-  //    Gate versi lama menghitung SETIAP divergensi dari V1 sebagai "salah".
-  //    Itu jadi salah arah begitu V2 sengaja membaik: terukur 9/170 "salah"
-  //    padahal 0 regresi — 21 perbaikan (V1 `other` → V2 spesifik) dan 12
-  //    geser antar-tipe spesifik. Yang benar-benar merugikan cuma satu arah:
-  //    V2 jatuh ke `other` padahal V1 punya tipe spesifik (kartu kehilangan
-  //    kategori → tidak muncul di filter). Itu yang dihitung sebagai salah.
+  // B. quest_type — judged by DIRECTION, not merely counted.
+  //    The old gate counted EVERY divergence from V1 as "wrong".
+  //    That points the wrong way once V2 improves on purpose: measured 9/170 "wrong"
+  //    while regressions were 0 — 21 fixes (V1 `other` → V2 specific) and 12
+  //    shifts between specific types. Only one direction actually hurts:
+  //    V2 falls back to `other` while V1 had a specific type (the card loses its
+  //    category → it never shows up in a filter). That is what counts as wrong.
   const qa = v1QuestType(r.text);
   const qb = b.quest_type;
   if (qa !== qb) {
@@ -163,20 +162,20 @@ for (const r of rows) {
     questDiff[k] = (questDiff[k] ?? 0) + 1;
     if (qb === "other") {
       questBad++;
-      if (questExamples.length < 6) questExamples.push(`REGRESI ${k} | ${r.text.replace(/\s+/g, " ").slice(0, 80)}`);
+      if (questExamples.length < 6) questExamples.push(`REGRESSION ${k} | ${r.text.replace(/\s+/g, " ").slice(0, 80)}`);
     } else if (qa === "other") {
       questFix++;
-      if (questFixExamples.length < 6) questFixExamples.push(`PERBAIKAN ${k} | ${r.text.replace(/\s+/g, " ").slice(0, 80)}`);
+      if (questFixExamples.length < 6) questFixExamples.push(`FIX ${k} | ${r.text.replace(/\s+/g, " ").slice(0, 80)}`);
     } else {
       questShift++;
-      if (questShiftExamples.length < 6) questShiftExamples.push(`GESER ${k} | ${r.text.replace(/\s+/g, " ").slice(0, 80)}`);
+      if (questShiftExamples.length < 6) questShiftExamples.push(`SHIFT ${k} | ${r.text.replace(/\s+/g, " ").slice(0, 80)}`);
     }
   }
 
-  // C. nama = ticker token yang muncul sebagai $TICKER di teks.
-  //    Bukan otomatis salah: "Vantis Network Airdrop ... $VANT" memang proyek
-  //    Vantis. Yang salah = nama diambil dari ticker milik proyek LAIN, jadi
-  //    kita cek apakah nama itu juga muncul di teks TANPA awalan dolar.
+  // C. name = a token ticker that appears as $TICKER in the text.
+  //    Not automatically wrong: "Vantis Network Airdrop ... $VANT" really is the
+  //    Vantis project. Wrong = the name comes from ANOTHER project's ticker, so
+  //    we check whether that name also appears in the text WITHOUT the dollar prefix.
   const tickers = new Set([...r.text.matchAll(/\$([A-Z]{2,10})\b/g)].map((m) => m[1]));
   if (tickers.has(b.name)) {
     const bare = new RegExp(`(^|[^$\\w])${b.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
@@ -187,7 +186,7 @@ for (const r of rows) {
 
 const questPct = cards ? (questBad / cards) * 100 : 0;
 
-// only-V1 yang belum ditinjau = regresi nyata; sisanya penolakan sah.
+// only-V1 that was never reviewed = a real regression; the rest are valid rejections.
 const reviewedNames = new Set(REVIEWED_V1_FALSE_POSITIVE.map((x) => x.name));
 const unreviewed = onlyV1.filter((line) => {
   const nm = line.split(" ← ")[0].trim();
@@ -217,29 +216,29 @@ const report = {
 if (process.argv.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));
 } else {
-  console.log(`KORPUS ${report.corpus} pesan · kartu V2 ${report.cards}\n`);
-  console.log(`A. COVERAGE   hanya-V1 belum ditinjau: ${report.onlyV1Unreviewed}   (ambang 0)`);
-  console.log(`   ${report.onlyV1} total only-V1, ${report.reviewedRejections.length} nama sudah ditinjau = penolakan sah:`);
+  console.log(`CORPUS ${report.corpus} messages · V2 cards ${report.cards}\n`);
+  console.log(`A. COVERAGE   only-V1 not reviewed: ${report.onlyV1Unreviewed}   (threshold 0)`);
+  console.log(`   ${report.onlyV1} total only-V1, ${report.reviewedRejections.length} names already reviewed = valid rejections:`);
   for (const x of report.reviewedRejections) console.log(`     - ${x.name}: ${x.why}`);
-  for (const e of report.onlyV1Examples) console.log(`     REGRESI ${e}`);
-  console.log(`\nB. QUEST_TYPE regresi: ${report.questBad} / ${report.cards} = ${report.questPct}%   (ambang 5%)`);
-  console.log(`   perbaikan (V1 other → V2 spesifik): ${report.questFix}   geser antar-tipe spesifik: ${report.questShift}`);
+  for (const e of report.onlyV1Examples) console.log(`     REGRESSION ${e}`);
+  console.log(`\nB. QUEST_TYPE regressions: ${report.questBad} / ${report.cards} = ${report.questPct}%   (threshold 5%)`);
+  console.log(`   fixes (V1 other → V2 specific): ${report.questFix}   shifts between specific types: ${report.questShift}`);
   for (const [k, c] of Object.entries(report.questDiff).sort((x, y) => y[1] - x[1]).slice(0, 6)) {
     console.log(`     ${String(c).padStart(3)}x  ${k}`);
   }
   for (const e of report.questExamples) console.log(`     ${e}`);
   for (const e of report.questShiftExamples.slice(0, 4)) console.log(`     ${e}`);
-  console.log(`\nC. NAMA=TICKER: ${report.tickerCards}   (ambang 0)`);
+  console.log(`\nC. NAME=TICKER: ${report.tickerCards}   (threshold 0)`);
   for (const e of report.tickerExamples) console.log(`     ${e}`);
 }
 
 const fail: string[] = [];
-if (report.onlyV1Unreviewed > 0) fail.push(`coverage: ${report.onlyV1Unreviewed} peluang hanya-V1 belum ditinjau`);
-if (report.questPct > 5) fail.push(`quest_type: ${report.questPct}% regresi ke 'other' (ambang 5%)`);
-if (report.tickerCards > 0) fail.push(`nama: ${report.tickerCards} kartu pakai ticker proyek lain`);
+if (report.onlyV1Unreviewed > 0) fail.push(`coverage: ${report.onlyV1Unreviewed} only-V1 opportunities not reviewed`);
+if (report.questPct > 5) fail.push(`quest_type: ${report.questPct}% regressions to 'other' (threshold 5%)`);
+if (report.tickerCards > 0) fail.push(`name: ${report.tickerCards} cards use another project's ticker`);
 
 if (fail.length) {
-  console.error(`\nGAGAL — ${fail.join("; ")}`);
+  console.error(`\nFAILED — ${fail.join("; ")}`);
   process.exit(1);
 }
-console.log(`\nLOLOS — tidak ada regresi terukur.`);
+console.log(`\nPASS — no measurable regression.`);

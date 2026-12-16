@@ -8,8 +8,8 @@ export default function Login() {
   const [auto, setAuto] = useState(false);
   const router = useRouter();
 
-  // Dibuka dari menu bot: initData → tukar jadi cookie, lalu masuk. Tanpa ini
-  // Mini App mentok di form PIN (dokumen "/" nggak bisa bawa header).
+  // Opened from the bot menu: initData → exchanged for a cookie, then signed in. Without this
+  // the Mini App is stuck on the PIN form (the "/" document cannot carry headers).
   useEffect(() => {
     const initData = window.Telegram?.WebApp?.initData;
     if (!initData) return;
@@ -36,12 +36,12 @@ export default function Login() {
             body: JSON.stringify({ pin }),
           });
           if (r.ok) router.push("/");
-          else setErr("PIN salah");
+          else setErr("Wrong PIN");
         }}
       >
         <h1 className="mb-4 text-lg font-extrabold">🌵 Airdrop Tracker</h1>
         {auto ? (
-          <p className="text-sm text-muted">Masuk lewat Telegram…</p>
+          <p className="text-sm text-muted">Signing in via Telegram…</p>
         ) : (
           <>
         <input
@@ -54,7 +54,7 @@ export default function Login() {
         />
         {err && <p className="mt-2 text-sm text-alert">{err}</p>}
         <button className="mt-4 w-full rounded-lg bg-signal py-2 font-semibold text-base active:scale-95">
-          Masuk
+          Sign in
         </button>
           </>
         )}

@@ -1,10 +1,10 @@
-// Satu sumber kebijakan retensi (K4). Dipakai dua pihak:
-//   - src/lib/tgUser.ts      → menolak MENULIS baris di luar window (F0-A)
-//   - api/cron/retensi       → memangkas baris di luar window
-// Kalau dua angka ini berbeda, retensi tidak akan pernah konvergen.
+// One source of the retention policy (K4). Used by two parties:
+//   - src/lib/tgUser.ts      → refuses to WRITE rows outside the window (F0-A)
+//   - api/cron/retensi       → trims rows outside the window
+// If these two numbers differ, retention will never converge.
 export const RETENSI_HARI = 7;
 export const RETENSI_MS = RETENSI_HARI * 86_400_000;
 
-/** Batas bawah window retensi, ISO-8601 UTC ('T' + 'Z') — format messages.date. */
+/** Lower bound of the retention window, ISO-8601 UTC ('T' + 'Z') — the messages.date format. */
 export const retensiCutoffIso = (now = Date.now()): string =>
   new Date(now - RETENSI_MS).toISOString();

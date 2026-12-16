@@ -3,9 +3,9 @@ import { verifyTelegramInitData } from "@/lib/telegramAuth";
 import { authToken } from "@/lib/authEpoch";
 
 const PUBLIC = ["/login", "/api/login", "/api/health"];
-// F0-D (30 Nov): aset PWA harus bisa diambil TANPA login, kalau tidak
-// /manifest.webmanifest & /sw.js kena 307 ke /login → install prompt mati dan
-// service worker tidak pernah terdaftar. Isinya statis, nol data pengguna.
+// F0-D (30 Nov): PWA assets must be fetchable WITHOUT login, otherwise
+// /manifest.webmanifest & /sw.js get a 307 to /login → the install prompt dies and
+// the service worker never registers. The content is static, zero user data.
 const PUBLIC_ASSET = [
   "/manifest.webmanifest",
   "/sw.js",
@@ -14,31 +14,31 @@ const PUBLIC_ASSET = [
   "/favicon.ico",
 ];
 
-// Token = sha256(`at:<pin>:<epoch>`) — epoch dari data/auth-epoch, jadi
-// "Keluar semua sesi" bisa mencabut cookie tanpa mengganti APP_PIN.
-// (Sebelum revoke pertama file belum ada → bentuk lama sha256(`at:<pin>`).)
+// Token = sha256(`at:<pin>:<epoch>`) — the epoch comes from data/auth-epoch, so
+// "Sign out all sessions" can revoke the cookie without changing APP_PIN.
+// (Before the first revoke the file does not exist → the old form sha256(`at:<pin>`).)
 const expectedToken = () => authToken(process.env.APP_PIN ?? "");
 
 // v2: satu pintu auth. Nol guest mode, nol mini-app verify (F4), nol route lain.
 export default async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const pin = process.env.APP_PIN;
-  // FAIL-CLOSED (2 Des): dulu `!pin → next()` = seluruh app terbuka tanpa
-  // auth kalau satu baris env hilang. Host ini publik; env hilang harus
-  // mengunci, bukan membuka.
+  // FAIL-CLOSED (2 Dec): `!pin → next()` used to leave the whole app open with no
+  // auth when one env line was missing. This host is public; a missing env must
+  // lock, not open.
   if (!pin) {
     if (pathname === "/api/health") return NextResponse.next();
     return pathname.startsWith("/api/")
-      ? NextResponse.json({ error: "auth belum dikonfigurasi" }, { status: 503 })
-      // Pesan generik: jangan bocorkan nama env ke publik. Detailnya di log server.
-      : new NextResponse("auth belum dikonfigurasi", { status: 503 });
+      ? NextResponse.json({ error: "auth is not configured" }, { status: 503 })
+      // Generic message: do not leak env names to the public. Details go to the server log.
+      : new NextResponse("auth is not configured", { status: 503 });
   }
 
   if (PUBLIC.some((p) => pathname === p)) return NextResponse.next();
   if (PUBLIC_ASSET.includes(pathname)) return NextResponse.next();
 
-  // script repo / cron eksternal → /api/cron/* & /api/exec/* pakai Bearer;
-// operator ber-cookie auth sah juga boleh baca/akses exec (UI Setelan).
+  // repo scripts / external cron → /api/cron/* & /api/exec/* use Bearer;
+// an operator with a valid auth cookie may also read/access exec (Settings UI).
   const cronToken = process.env.CRON_TOKEN;
   if (cronToken && (pathname.startsWith("/api/cron/") || pathname.startsWith("/api/exec/") || pathname.startsWith("/api/aa/"))) {
     if (req.headers.get("authorization") === `Bearer ${cronToken}`) return NextResponse.next();
@@ -51,13 +51,13 @@ export default async function proxy(req: NextRequest) {
   if (authCookie && authCookie.split(".")[0] === (await expectedToken())) {
     return NextResponse.next();
   }
-  // Mini App: tanpa cookie PIN, initData terverifikasi + id di whitelist = akses baca-tulis penuh
+  // Mini App: no PIN cookie, verified initData + id on the whitelist = full read-write access
   const initData = req.headers.get("x-telegram-init-data");
   if (initData) {
     const v = await verifyTelegramInitData(initData);
     const allowed = (process.env.TELEGRAM_ALLOWED_ID ?? "").trim();
-    // Whitelist WAJIB terisi. `!allowed` dulu berarti "semua akun Telegram
-    // boleh" — satu baris env hilang = app terbuka untuk siapa pun.
+    // The whitelist MUST be populated. `!allowed` used to mean "every Telegram account
+    // is allowed" — one missing env line = the app open to anyone.
     if (v.ok && v.userId && allowed && v.userId === allowed) {
       return NextResponse.next();
     }

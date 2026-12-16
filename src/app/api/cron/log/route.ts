@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// F2 jalur assisted (K15): eksekutor menulis proof/outcome ke kartu via Bearer.
+// F2 assisted path (K15): the executor writes proof/outcome to the card via Bearer.
 //
-// F2-C: proof disimpan utuh sampai 60KB; di atas itu dibungkus objek valid.
-// Dulu `.slice(0, 4000)` memotong JSON di tengah → proof_json invalid dan
-// pembaca (UI/runner) gagal parse tanpa pesan yang jelas.
+// F2-C: the proof is stored whole up to 60KB; above that it is wrapped in a valid object.
+// `.slice(0, 4000)` used to cut the JSON in half → proof_json became invalid and
+// readers (UI/runner) failed to parse with no clear message.
 const PROOF_MAX = 60000;
 function safeProof(proof: unknown): string | null {
   if (proof == null) return null;
@@ -24,15 +24,15 @@ export async function POST(req: Request) {
     id?: number; status?: string; outcome?: string; reward?: string; proof?: unknown;
   };
   if (!id || !status || !outcome) {
-    return NextResponse.json({ error: "id + status + outcome wajib" }, { status: 400 });
+    return NextResponse.json({ error: "id + status + outcome required" }, { status: 400 });
   }
   if (!["garap", "done", "skip"].includes(status)) {
     return NextResponse.json({ error: "status garap|done|skip" }, { status: 400 });
   }
   const now = new Date().toISOString();
   const proofJson = safeProof(proof);
-  // F2-B: 0 changes = kartu nggak ada → 404. Dulu balas {"ok":true, card:undefined}
-  // sehingga runner yang log ke kartu terhapus dikiranya sukses.
+  // F2-B: 0 changes = card not found → 404. It used to reply {"ok":true, card:undefined}
+  // so a runner logging to a deleted card thought it succeeded.
   let r: { changes: number };
   if (status === "garap") {
     r = db.prepare("UPDATE opportunities SET status='garap', updated_at=? WHERE id=?").run(now, id);
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
       status, String(outcome).trim().slice(0, 500), String(reward ?? "").slice(0, 100), proofJson, now, id,
     );
   }
-  if (!r.changes) return NextResponse.json({ error: "kartu nggak ada" }, { status: 404 });
+  if (!r.changes) return NextResponse.json({ error: "card not found" }, { status: 404 });
   const card = db.prepare("SELECT id, name, status FROM opportunities WHERE id=?").get(id);
   return NextResponse.json({ ok: true, card });
 }

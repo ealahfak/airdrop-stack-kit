@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""hat-aa-env-sync.py — sinkronkan setting tracker (aa_llm_*) ke ~/.airdrop-agent/.env.
+"""hat-aa-env-sync.py — sync tracker settings (aa_llm_*) into ~/.airdrop-agent/.env.
 
-Satu sumber kebenaran untuk LLM AA = settings tracker (UI Setelan → section AA LLM).
-Script ini: baca aa_llm_enabled/provider/model, TULIS GRIND_LLM_* di .env aa.
-- enabled=1 → GRIND_LLM_BASE_URL/API_KEY/MODEL terisi (dari kunci provider-d/provider-a/provider-b)
-- enabled=0 → GRIND_LLM_* dikosongkan (AA jatuh ke offline/template — mati sungguhan)
-Backup .env sebelum tulis (udah ada backup awal; tulis atomik via temp file).
+Single source of truth for AA LLM = tracker settings (Settings UI → AA LLM section).
+This script: reads aa_llm_enabled/provider/model, WRITES GRIND_LLM_* in the aa .env.
+- enabled=1 → GRIND_LLM_BASE_URL/API_KEY/MODEL filled (from the provider-d/provider-a/provider-b key)
+- enabled=0 → GRIND_LLM_* cleared (AA falls back to offline/template — genuinely off)
+Back up .env before writing (the initial backup already exists; write is atomic via temp file).
 """
 import json
 import os
@@ -23,8 +23,8 @@ PROVIDER_BASE = {
     "provider-a": "https://api.example.com/v1",
     "provider-b": "https://api2.example.com/v1",
 }
-# Nama env kunci per provider. Kandidat dicoba berurutan: nama generik dulu,
-# nama lama dipertahankan supaya instalasi yang sudah jalan tidak pecah.
+# Key env names per provider. Candidates are tried in order: generic name first,
+# the old name kept so existing installs don't break.
 PROVIDER_KEYENV = {
     "provider-d": ("PROVIDER_D_API_KEY", "HERMES_CUSTOM_PROVIDER_D_API_KEY"),
     "provider-a": ("PROVIDER_A_API_KEY", "HERMES_CUSTOM_API_PROVIDER_A_API_KEY"),
@@ -71,7 +71,7 @@ GATE_SCOPES = ("mainnet", "semua", "mati")
 
 
 def switch_vals() -> dict:
-    """Checkbox per-fungsi LLM + scope gate -> key .env aa."""
+    """Per-function LLM checkboxes + scope gate -> aa .env keys."""
     out = {}
     for f in FUNC_KEYS:
         v = (get_setting(f"aa_llm_{f}") or "1").strip().lower()
@@ -89,17 +89,17 @@ def main() -> int:
     if enabled not in ("1", "true", "on"):
         upsert_env({**{k: "" for k in KEYS}, **switch_vals()})
         print(json.dumps({"ok": True, "synced": "off",
-                          "why": "aa_llm_enabled != 1 — GRIND_* dikosongkan"}))
+                          "why": "aa_llm_enabled != 1 — GRIND_* cleared"}))
         return 0
 
     base = PROVIDER_BASE.get(provider)
     keyenvs = PROVIDER_KEYENV.get(provider) or ()
     if not base or not keyenvs:
-        print(json.dumps({"ok": False, "why": f"provider '{provider}' tidak dikenal"}))
+        print(json.dumps({"ok": False, "why": f"provider '{provider}' unknown"}))
         return 1
     key = next((v for v in (read_key(e) for e in keyenvs) if v), "")
     if not key:
-        print(json.dumps({"ok": False, "why": f"kunci {provider} kosong ({' | '.join(keyenvs)})"}))
+        print(json.dumps({"ok": False, "why": f"key for {provider} is empty ({' | '.join(keyenvs)})"}))
         return 1
     upsert_env({"GRIND_LLM_BASE_URL": base, "GRIND_LLM_API_KEY": key,
                 "GRIND_LLM_MODEL": model, **switch_vals()})

@@ -62,12 +62,12 @@ contract TestNFT {
 
 
 def _foundry_bin() -> list[str]:
-    """PATH tambahan tempat Foundry biasanya dipasang.
+    """Extra PATH locations where Foundry usually gets installed.
 
-    `shutil.which` hanya melihat PATH pemanggil. Foundry di host ini ada di
-    ~/.foundry/bin tapi tidak di PATH, jadi `aa testnet deploy` melaporkan
-    "no solc/forge installed" padahal forge 1.8.5 terpasang. Kandidat dicari
-    berurutan; yang pertama ada yang dipakai.
+    `shutil.which` only sees the caller's PATH. On this host Foundry sits in
+    ~/.foundry/bin but not on PATH, so `aa testnet deploy` reported
+    "no solc/forge installed" while forge 1.8.5 was installed. Candidates are tried
+    in order; the first one that exists wins.
     """
     cands = [
         Path.home() / ".foundry" / "bin",
@@ -81,7 +81,7 @@ def _foundry_bin() -> list[str]:
 
 
 def _which(name: str) -> str | None:
-    """shutil.which + fallback ke direktori Foundry yang diketahui."""
+    """shutil.which + fallback to the known Foundry directories."""
     found = shutil.which(name)
     if found:
         return found
@@ -120,23 +120,23 @@ def compile_solc(src: str) -> tuple[str, str]:
 
 
 def _pick_artifact(data: dict, name: str) -> dict:
-    """Ambil {abi, bytecode} satu kontrak dari output `forge build --json`.
+    """Pull the {abi, bytecode} of one contract out of `forge build --json` output.
 
-    Foundry 1.8.5 membalas bentuk berlapis, bukan map datar nama->artifact:
+    Foundry 1.8.5 answers with a nested shape, not a flat name->artifact map:
         {"contracts": {"<path>": {"<Name>": [
             {"contract": {"abi": [...], "evm": {"bytecode": {"object": "0x.."}}},
              "version": "0.8.30", ...}]}}}
-    Tiga bentuk ditangani supaya tidak pecah saat format Foundry berubah:
+    Three shapes are handled so nothing breaks when the Foundry format changes:
       1. contracts[path][Name] = [ {contract: {abi, evm:{bytecode:{object}}}} ]
-      2. contracts[path][Name] = {abi, bytecode:{object}}      (varian lain)
-      3. {abi, bytecode} atau {Name: {...}}                    (out/<Name>.json)
-    Selalu kembalikan dict dengan kunci "abi" dan "bytecode" (hex string).
+      2. contracts[path][Name] = {abi, bytecode:{object}}      (another variant)
+      3. {abi, bytecode} or {Name: {...}}                      (out/<Name>.json)
+    Always returns a dict with the keys "abi" and "bytecode" (hex string).
     """
     if not isinstance(data, dict):
-        raise Denied(f"forge output bukan objek JSON (dapat {type(data).__name__})")
+        raise Denied(f"forge output is not a JSON object (got {type(data).__name__})")
 
     def _norm(art) -> dict | None:
-        """Normalisasi satu artifact jadi {abi, bytecode} atau None."""
+        """Normalise one artifact into {abi, bytecode} or None."""
         if isinstance(art, list):
             for item in art:
                 got = _norm(item)
@@ -170,7 +170,7 @@ def _pick_artifact(data: dict, name: str) -> dict:
                 got = _norm(per_file[name])
                 if got:
                     return got
-        # nama bisa berbeda (mis. sufiks) — ambil yang punya bytecode
+        # the name may differ (e.g. a suffix) — take the one that has bytecode
         for _path, per_file in contracts.items():
             if not isinstance(per_file, dict):
                 continue
@@ -187,7 +187,7 @@ def _pick_artifact(data: dict, name: str) -> dict:
     got = _norm(data)
     if got:
         return got
-    raise Denied(f"artifact '{name}' tidak ketemu di output forge")
+    raise Denied(f"artifact '{name}' not found in the forge output")
 
 
 def compile_forge(src: str, kind: str) -> tuple[str, str]:
@@ -218,9 +218,9 @@ def run(chain: str, identity_id: str, kind: str = "erc20", args: dict | None = N
         raise Denied("mainnet deploy disabled (allow_deploy_mainnet: false)")
     if kind not in SOURCES:
         raise Denied(f"unknown contract kind {kind}")
-    # Label wallet: mode WM selalu `Executor1` (default bridge) — vault aa punya
-    # burner yang sudah diarsipkan, jadi db.wallets() kosong dan dulu bikin
-    # deploy gagal "identity has no EVM wallet" padahal wallet WM ada.
+    # Wallet label: WM mode always uses `Executor1` (the bridge default) — the aa vault holds
+    # an archived burner, so db.wallets() is empty and deploy used to fail with
+    # "identity has no EVM wallet" even though the WM wallet existed.
     from .. import vault as _vault
 
     if _vault.wm_mode():
@@ -228,9 +228,9 @@ def run(chain: str, identity_id: str, kind: str = "erc20", args: dict | None = N
 
         label = (args or {}).get("label") or wm_bridge.WM_LABEL
         try:
-            wm_bridge.wm_address(label)      # gagal cepat kalau label tak ada
+            wm_bridge.wm_address(label)      # fail fast when the label does not exist
         except Exception as e:  # noqa: BLE001
-            raise Denied(f"mode WM: wallet '{label}' tidak bisa dipakai: {str(e)[:160]}") from e
+            raise Denied(f"WM mode: wallet '{label}' cannot be used: {str(e)[:160]}") from e
     else:
         ws = db.wallets(identity_id, "evm")
         if not ws:
@@ -250,8 +250,8 @@ def run(chain: str, identity_id: str, kind: str = "erc20", args: dict | None = N
     if not gates.consume(payload):
         want, reasons = policy.needs_gate("deploy", chain=chain, mainnet=not policy.chain(chain).get("testnet"))
         if want:
-            gates.require("deploy", f"Deploy {kind} di {chain} dari {label} ({len(bytecode)//2} bytes)\n"
-                                    f"alasan: {'; '.join(reasons)}", payload)
+            gates.require("deploy", f"Deploy {kind} on {chain} from {label} ({len(bytecode)//2} bytes)\n"
+                                    f"reason: {'; '.join(reasons)}", payload)
     out = sender.send(chain, identity_id, label, to=None, calldata=bytecode,
                       broadcast=True, via="deploy", contract_creation=True)
     db.event("deploy", f"{kind} {out.get('tx')}", identity_id)

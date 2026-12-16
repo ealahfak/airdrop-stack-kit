@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""hat-research — F9a: deep-research kartu acc/batalkan (no-agent cron).
+"""hat-research — F9a: deep-research acc/cancel cards (no-agent cron).
 
-Bahan dari DB lokal (semua chat whitelisted, nameTokens) → LLM analist (chain
-provider, 1 call/kartu) → laporan bermakna (ringkasan/quest terlewat/scam flags/
-verdict) → simpan settings research:<id> + notif grup thread 9.
-Pagar: flag llm_func_research, breaker shared, fail-open (LLM gagal = laporan
-heuristik), verdict = LAPORAN (bukan keputusan).
+Material from the local DB (every whitelisted chat, nameTokens) → LLM analyst (provider
+chain, 1 call/card) → a meaningful report (summary/missed quests/scam flags/
+verdict) → store settings research:<id> + notify group thread 9.
+Guards: llm_func_research flag, shared breaker, fail-open (LLM failure = heuristic
+report), verdict = a REPORT (not a decision).
 """
 import json
 import os
@@ -18,18 +18,18 @@ from datetime import datetime, timezone
 
 DB = os.environ.get("HAT_DB", "./data/airdrop.db")
 MAX_MESSAGES = 50
-# F9b-FIX: 3000 token = model reasoning butuh 80-300s untuk mengisinya,
-# melewati timeout. Laporan JSON (ringkasan+3 list+justifikasi) muat di 1200.
+# F9b-FIX: 3000 tokens = a reasoning model needs 80-300s to fill them,
+# blowing the timeout. The report JSON (summary + 3 lists + justification) fits in 1200.
 MAX_TOKENS = 1200
-# F9b-FIX: 240s x 4 provider x 2 model x 2 attempt = 64 menit worst case,
-# lebih lama dari interval cron 30m -> run menumpuk. 75s cukup untuk model
-# reasoning (terukur 44-84s) dan worst case jadi ~20 menit.
+# F9b-FIX: 240s x 4 providers x 2 models x 2 attempts = 64 minutes worst case,
+# longer than the 30m cron interval -> runs pile up. 75s is enough for reasoning
+# models (measured 44-84s) and the worst case drops to ~20 minutes.
 TIMEOUT_LLM = 110
-# F9b-FIX: pagar wall-clock. Satu kartu per run, tapi chain bisa 4 provider x
-# 2 model x 2 attempt. Tanpa budget, kalau semua provider hidup-lambat satu
-# run bisa lewat interval cron 30m dan run berikut menumpuk.
-BUDGET_SEC = 1200  # 20 menit, di bawah cron 30m
-_T_START = time.time()  # direset di main(); dibaca llm_analyze untuk budget
+# F9b-FIX: wall-clock guard. One card per run, but the chain can be 4 providers x
+# 2 models x 2 attempts. Without a budget, if every provider is alive-but-slow one
+# run can overrun the 30m cron interval and the next run piles up.
+BUDGET_SEC = 1200  # 20 minutes, below the 30m cron
+_T_START = time.time()  # reset in main(); read by llm_analyze for the budget
 
 GENERIC = set("""airdrop blockchain chain network protocol foundation finance official testnet mainnet
 quest labs lab dao the and app new token coin crypto quantum exchange model action gtd wl fcfs nft
@@ -53,7 +53,7 @@ def bump_breaker(db):
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(n),))
     db.commit()
     if n >= 10:
-        send_tg(db, f"🚨 LLM BREAKER TRIP ({n} fails) — hat-research berhenti. Reset manual.")
+        send_tg(db, f"🚨 LLM BREAKER TRIP ({n} fails) — hat-research stopped. Reset manually.")
 
 
 def send_tg(db, text):
@@ -146,17 +146,17 @@ def llm_analyze(db, name, body, msgs, links, heur, prior=None, is_delta=False):
         m = re.match(r"^([A-Z_]+)=(.*)$", line.strip())
         if m:
             env[m.group(1)] = m.group(2)
-    # 1 Des: provider-a 401 (key mati) — provider_chain memilih endpoint hidup (provider-b).
+    # 1 Dec: provider-a 401 (dead key) — provider_chain picks a live endpoint (provider-b).
     import sys as _sys
     _sys.path.insert(0, "./scripts")
     _pref = setting(db, "llm_provider", "provider-b") or "provider-b"
-    # F9b-FIX: model dari setting DB, jangan hardcode — dulu "deepseek-v4-flash"
-    # dipaku di request sehingga ganti model di UI Setelan tidak berefek sama sekali.
+    # F9b-FIX: model from the DB setting, don't hardcode — "deepseek-v4-flash" used to be
+    # pinned in the request so swapping the model in the Settings UI had no effect at all.
     _model = setting(db, "llm_model", "deepseek-v4-flash") or "deepseek-v4-flash"
     chatter = "\n".join(f"[{m['chat']} {m['date'][:10]}] {m['text']}" for m in msgs[:30])
 
     if is_delta and prior:
-        # delta mode: fokus di pesan baru + konteks laporan lama
+        # delta mode: focus on the new messages + the old report as context
         system = (
             "You re-analyze a crypto airdrop project after NEW chatter arrived. You have the previous "
             "report and only the NEW messages. Report what CHANGED: new quests? scam status changed? "
@@ -186,21 +186,21 @@ def llm_analyze(db, name, body, msgs, links, heur, prior=None, is_delta=False):
         user = (f"Project: {name}\nKartu body: {(body or '')[:800]}\n"
                 f"Statistik: {json.dumps(heur)}\nLinks non-infra: {json.dumps(links[:10])}\n"
                 f"Chatter:\n{chatter[:2400]}")
-    # F9b-FIX: pakai call_llm_chain (retry + fallback provider + Connection: close).
-    # urlopen mentah ke satu provider = satu timeout mematikan seluruh riset.
+    # F9b-FIX: use call_llm_chain (retry + provider fallback + Connection: close).
+    # a raw urlopen to one provider = a single timeout kills the whole research.
     from provider_chain import call_llm_chain as _call
     _errs = []
     _t_left = BUDGET_SEC - (time.time() - _T_START)
     if _t_left < 60:
-        raise RuntimeError(f"budget run habis ({_t_left:.0f}s sisa) — kartu dibiarkan di antrean")
-    # bagi sisa waktu ke rantai (maks 4 provider x 2 attempt)
+        raise RuntimeError(f"run budget exhausted ({_t_left:.0f}s left) — card left in the queue")
+    # split the remaining time across the chain (max 4 providers x 2 attempts)
     _t_call = max(30, min(TIMEOUT_LLM, int(_t_left // 8)))
     txt, _used = _call(_pref, _model,
                        [{"role": "system", "content": system},
                         {"role": "user", "content": user}],
                        MAX_TOKENS, timeout=_t_call, errors=_errs)
     if not txt:
-        raise RuntimeError("semua provider gagal: " + "; ".join(f"{a}:{b}" for a, b in _errs[:4]))
+        raise RuntimeError("all providers failed: " + "; ".join(f"{a}:{b}" for a, b in _errs[:4]))
     txt = txt or ""
     s, e = txt.find("{"), txt.rfind("}")
     return json.loads(txt[s:e + 1]) if s != -1 else None
@@ -227,7 +227,7 @@ def main() -> int:
         cid = queue_ids[0]
         row = db.execute("SELECT name, body, links_json, status FROM opportunities WHERE id=?", (cid,)).fetchone()
         if not row:
-            # kartu hilang — buang dari antrean
+            # card gone — drop it from the queue
             rest = queue_ids[1:]
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('research_queue',?)", (",".join(map(str, rest)),))
             db.commit()
@@ -240,9 +240,9 @@ def main() -> int:
         card_links = json.loads(links_json or "[]")
         all_links = list(dict.fromkeys((card_links or []) + links))[:15]
 
-        # F9 v1.2 — watermark + delta: pisahkan pesan baru vs lama
+        # F9 v1.2 — watermark + delta: separate new messages from old ones
         prior_raw = setting(db, f"research:{cid}", "")
-        # P1-13: json.loads di luar try = satu baris rusak mematikan seluruh run
+        # P1-13: json.loads outside try = one broken row kills the whole run
         try:
             prior = json.loads(prior_raw) if prior_raw else None
         except ValueError:
@@ -252,20 +252,20 @@ def main() -> int:
         if is_delta and msgs:
             new_msgs = [m for m in msgs if (m.get("date") or "") > watermark]
             if not new_msgs:
-                # nol pesan baru = SKIP riset (hemat LLM) — laporan lama tetap berlaku
-                print(f"[hat-research] {name}: skip — nol update sejak riset terakhir ({watermark[:16]})")
-                # P1-14: dulu kirim TG tiap 30 menit per kartu = spam. Simpan jejak,
-                # notif maks 1x/24 jam per kartu.
+                # zero new messages = SKIP the research (save LLM) — the old report still stands
+                print(f"[hat-research] {name}: skip — no update since the last research ({watermark[:16]})")
+                # P1-14: sending TG every 30 minutes per card used to be spam. Keep a trace,
+                # notify at most once/24 hours per card.
                 last_note = setting(db, f"research_nonews_notified:{cid}", "")
                 if (not last_note) or (now_iso()[:10] != str(last_note)[:10]):
                     if os.environ.get("HAT_SKIP_NOTIFY") != "1":
-                        send_tg(db, f"🔄 <b>{name}</b> — nol update sejak riset terakhir ({watermark[:16]}). "
-                                    f"Laporan lama ({prior.get('llm', {}).get('verdict', '?')}) tetap berlaku.")
+                        send_tg(db, f"🔄 <b>{name}</b> — no update since the last research ({watermark[:16]}). "
+                                    f"The old report ({prior.get('llm', {}).get('verdict', '?')}) still stands.")
                     db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                                (f"research_nonews_notified:{cid}", now_iso()))
                     db.commit()
                 return 0
-            msgs = new_msgs  # fokus analisa di pesan baru doang
+            msgs = new_msgs  # focus the analysis on the new messages only
             heur_new = heuristics(msgs, links)
             heur = {**heur, "pesan_baru": len(new_msgs)}
 
@@ -276,13 +276,13 @@ def main() -> int:
         except Exception as e:
             bump_breaker(db)
             report = None
-            print(f"🚨 hat-research: LLM gagal {name} — {type(e).__name__}: {str(e)[:80]}")
+            print(f"🚨 hat-research: LLM failed for {name} — {type(e).__name__}: {str(e)[:80]}")
 
-        # F9b-FIX: LLM gagal JANGAN timpa laporan lama & JANGAN maju watermark.
-        # Dulu: base tanpa "llm" menimpa research:<id> (justifikasi/scam_flags/
-        # quest_terlewat hilang) DAN watermark maju -> pesan itu tak pernah dibaca
-        # LLM selamanya. Sekarang: pertahankan laporan lama, re-queue kartu,
-        # watermark tetap, breaker dihitung.
+        # F9b-FIX: an LLM failure must NOT overwrite the old report & must NOT advance the watermark.
+        # Before: a `base` without "llm" overwrote research:<id> (justification/scam_flags/
+        # quest_terlewat lost) AND the watermark advanced -> those messages were never read
+        # by the LLM again. Now: keep the old report, re-queue the card, leave the
+        # watermark, count the breaker.
         if report is None and prior:
             keep = dict(prior)
             keep["at"] = now_iso()
@@ -291,7 +291,7 @@ def main() -> int:
             keep["llm_gagal_n"] = int(keep.get("llm_gagal_n") or 0) + 1
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                        (f"research:{cid}", json.dumps(keep)))
-            # kartu tetap di antrean (belum di-riset) -> dicoba lagi run berikutnya
+            # the card stays in the queue (not researched yet) -> retried next run
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('research_queue',?)",
                        (",".join(map(str, queue_ids)),))
             hist_raw0 = setting(db, f"research_history:{cid}", "[]")
@@ -300,15 +300,15 @@ def main() -> int:
             except ValueError:
                 hist0 = []
             hist0.append({"at": now_iso(), "verdict": "gagal",
-                          "perubahan": "LLM gagal — laporan lama dipertahankan, kartu tetap di antrean"})
+                          "perubahan": "LLM failed — the old report is kept, the card stays queued"})
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                        (f"research_history:{cid}", json.dumps(hist0[-5:])))
             db.commit()
-            print(f"[hat-research] {name}: LLM gagal — laporan lama dipertahankan, kartu tetap di antrean")
+            print(f"[hat-research] {name}: LLM failed — old report kept, card stays queued")
             if os.environ.get("HAT_SKIP_NOTIFY") != "1":
-                send_tg(db, f"⚠️ <b>ANALISA — {name}</b>\nLLM gagal (breaker {int(setting(db, 'llm_breaker_fails', '0') or 0)}/10). "
-                            f"Laporan lama dipertahankan: verdict <b>{(prior.get('llm') or {}).get('verdict', '?')}</b>. "
-                            f"Kartu tetap di antrean.")
+                send_tg(db, f"⚠️ <b>ANALYSIS — {name}</b>\nLLM failed (breaker {int(setting(db, 'llm_breaker_fails', '0') or 0)}/10). "
+                            f"Old report kept: verdict <b>{(prior.get('llm') or {}).get('verdict', '?')}</b>. "
+                            f"The card stays queued.")
             return 0
 
         base = {"at": now_iso(), "name": name, "status_kartu": status, **heur,
@@ -317,8 +317,8 @@ def main() -> int:
             base["llm"] = report
         db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                    (f"research:{cid}", json.dumps(base)))
-        # v1.2: watermark = tanggal pesan terbaru saat ini + history append (maks 5)
-        # (hanya kalau LLM benar-benar membaca pesan ini)
+        # v1.2: watermark = the newest message date right now + history append (max 5)
+        # (only when the LLM actually read these messages)
         if msgs:
             latest_date = max((m.get("date") or "") for m in msgs)
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
@@ -329,10 +329,10 @@ def main() -> int:
         except ValueError:
             hist = []
         hist.append({"at": now_iso(), "verdict": (report or {}).get("verdict", "fallback"),
-                     "perubahan": (report or {}).get("perubahan", "") if report else "LLM gagal — heuristik saja"})
+                     "perubahan": (report or {}).get("perubahan", "") if report else "LLM failed — heuristics only"})
         db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                    (f"research_history:{cid}", json.dumps(hist[-5:])))
-        # geser antrean
+        # advance the queue
         rest = queue_ids[1:]
         db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('research_queue',?)",
                    (",".join(map(str, rest)),))
@@ -342,19 +342,19 @@ def main() -> int:
             verdict = report.get("verdict", "ragu")
             icon = {"layak": "✅", "ragu": "⚠️", "hindari": "🚨"}.get(verdict, "⚠️")
             flags = report.get("scam_flags") or []
-            send_tg(db, (f"🔬 <b>ANALISA — {name}</b>\n"
+            send_tg(db, (f"🔬 <b>ANALYSIS — {name}</b>\n"
                          f"{icon} Verdict: <b>{verdict}</b>\n"
-                         f"📊 {heur['mentions']} pesan · {heur['chats']} chat · hype {heur['hype']} · usia {heur['age_days']}h\n"
+                         f"📊 {heur['mentions']} messages · {heur['chats']} chats · hype {heur['hype']} · age {heur['age_days']}d\n"
                          f"📝 {(report.get('ringkasan') or '')[:250]}\n"
-                         + (f"🔗 Quest terlewat: {'; '.join(report.get('quest_terlewat', [])[:3])}\n" if report.get("quest_terlewat") else "")
+                         + (f"🔗 Missed quests: {'; '.join(report.get('quest_terlewat', [])[:3])}\n" if report.get("quest_terlewat") else "")
                          + (f"⚠️ Scam flags: {'; '.join(flags[:2])}\n" if flags else "")
                          + f"<i>{(report.get('justifikasi') or '')[:200]}</i>"))
-            print(f"[hat-research] {name}: {verdict} ({heur['mentions']} pesan/{heur['chats']} chat)")
+            print(f"[hat-research] {name}: {verdict} ({heur['mentions']} messages/{heur['chats']} chats)")
         else:
-            send_tg(db, f"🔬 <b>ANALISA — {name}</b>\n(fallback heuristik — LLM gagal)\n"
-                        f"📊 {heur['mentions']} pesan · {heur['chats']} chat · hype {heur['hype']}\n"
+            send_tg(db, f"🔬 <b>ANALYSIS — {name}</b>\n(heuristic fallback — LLM failed)\n"
+                        f"📊 {heur['mentions']} messages · {heur['chats']} chats · hype {heur['hype']}\n"
                         f"🔗 Links: {len(all_links)}")
-            print(f"[hat-research] {name}: fallback heuristik")
+            print(f"[hat-research] {name}: heuristic fallback")
         return 0
     finally:
         db.close()

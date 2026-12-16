@@ -3,18 +3,18 @@ import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
 
-// POST /api/exec/run-now — jalankan gate + hat-exec SEKARANG (tanpa nunggu cron 15m).
+// POST /api/exec/run-now — run the gate + hat-exec NOW (without waiting for the 15m cron).
 //
-// G1: WAJIB lewat hat-exec-gated.sh. Dulu route ini memanggil hat-exec.py langsung,
-// jadi gate drift repo↔live + suite 31 kasus terlewati di jalur manual.
-// G5: proses di-spawn detached dan route hanya menunggu MAX_WAIT_MS. Request yang
-// selesai (atau browser ditutup) tidak membunuh eksekusi — dulu `execFile` timeout
-// 480s bisa memotong run di tengah lalu meninggalkan exec_lock 900s.
+// G1: MUST go through hat-exec-gated.sh. This route used to call hat-exec.py directly,
+// so the repo↔live drift gate + the 31-case suite were skipped on the manual path.
+// G5: the process is spawned detached and the route waits only MAX_WAIT_MS. A request that
+// finishes (or a closed browser) does not kill the execution — `execFile` timing out at
+// 480s used to cut the run in half and leave a 900s exec_lock behind.
 
 const ROOT = process.env.HAT_REPO_DIR ?? path.resolve(process.cwd());
 const GATE = process.env.HAT_GATE_SH ?? "./scripts/hat-exec-gated.sh";
 const LOG_DIR = path.join(ROOT, "data", "logs");
-const MAX_WAIT_MS = 240_000; // tipikal: suite 15s + run 60–120s; lewat ini = masih jalan
+const MAX_WAIT_MS = 240_000; // typical: suite 15s + run 60–120s; beyond that = still running
 const TAIL = 1200;
 
 export async function POST() {
@@ -22,9 +22,9 @@ export async function POST() {
   try {
     fs.mkdirSync(LOG_DIR, { recursive: true });
     const fd = fs.openSync(log, "a");
-    // detached:true = Node sendiri yang setsid → bash jadi session leader, dan
-    // `child.exitCode` tetap kode GATE (pakai binary `setsid` justru fork: exit 0
-    // dalam 10 ms, hasil gate-nya hilang).
+    // detached:true = Node calls setsid itself → bash becomes the session leader, and
+    // `child.exitCode` stays the GATE code (using the `setsid` binary forks instead: it exits 0
+    // within 10 ms and the gate result is lost).
     const child = spawn("/bin/bash", [GATE], {
       cwd: ROOT,
       detached: true,
@@ -46,11 +46,11 @@ export async function POST() {
       output:
         out ||
         (done
-          ? "(sunyi — gate lolos, nol yang layak dieksekusi / nol kartu acc)"
-          : `masih berjalan di background — log: ${log}`),
+          ? "(silent — gate passed, nothing worth executing / no acc cards)"
+          : `still running in the background — log: ${log}`),
       log,
     });
   } catch (e: unknown) {
-    return NextResponse.json({ ok: false, output: `spawn gate gagal: ${(e as Error).message}` });
+    return NextResponse.json({ ok: false, output: `spawn gate failed: ${(e as Error).message}` });
   }
 }

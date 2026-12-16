@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// PATCH: edit judul/freq/link · DELETE: hapus task.
+// PATCH: edit title/freq/link · DELETE: delete the task.
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const t = db.prepare("SELECT id FROM tasks WHERE id=?").get(Number(id));

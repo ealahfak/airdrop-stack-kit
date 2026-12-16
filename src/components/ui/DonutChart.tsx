@@ -1,4 +1,4 @@
-/** Donut jenis garapan — port v1 DonutChart (stroke-dasharray, nol lib). */
+/** Job-type donut — v1 DonutChart port (stroke-dasharray, zero libs). */
 "use client";
 
 export interface Segment {

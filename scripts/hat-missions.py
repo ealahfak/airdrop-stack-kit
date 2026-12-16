@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""hat-missions — F6a: generate misi LLM untuk proyek garapan (no-agent cron).
+"""hat-missions — F6a: LLM mission generation for work projects (no-agent cron).
 
-Ambil maks 2 proyek active yang belum pernah di-generate → kumpulkan chatter
-dari tabel messages (token nama, word-boundary) → LLM provider-a desain maks 8
-misi (pagar anti-halusinasi: link harus muncul di chatter/enrichment, t.me
-ditolak) → INSERT tasks kind='manual' + notes '[llm]' → notif MISI BARU ke
-grup thread 9. Breaker + flag dipakai bersama hat-enrich.
+Take at most 2 active projects never generated before → collect chatter
+from the messages table (name tokens, word-boundary) → LLM provider-a designs at most 8
+missions (anti-hallucination guard: the link must appear in chatter/enrichment, t.me
+rejected) → INSERT tasks kind='manual' + notes '[llm]' → notify NEW MISSIONS to
+group thread 9. Breaker + flags are shared with hat-enrich.
 
-Env: HAT_DB, HAT_SKIP_NOTIFY=1 (uji senyap).
+Env: HAT_DB, HAT_SKIP_NOTIFY=1 (silent test).
 """
 import json
 import os
@@ -25,7 +25,7 @@ MAX_MISSIONS = 8
 MIN_CHATTER = 3
 TIMEOUT_LLM = 240
 
-# token generik — sama pola GENERIC_WORDS screener (jangan dipakai sebagai token nama)
+# generic tokens — same pattern as the screener's GENERIC_WORDS (never use as name tokens)
 GENERIC = set("""airdrop blockchain chain network protocol foundation finance official testnet mainnet
 quest labs lab dao the and app new token coin crypto quantum exchange model action gtd wl fcfs nft
 mint season drop free claim reward rewards points task tasks waitlist whitelist presale tge og alpha
@@ -61,7 +61,7 @@ def bump_breaker(db, alarm=False):
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(n),))
     db.commit()
     if n >= 10:
-        send_tg(db, f"🚨 LLM BREAKER TRIP ({n} fails) — hat-missions berhenti. Reset manual di Setelan.")
+        send_tg(db, f"🚨 LLM BREAKER TRIP ({n} fails) — hat-missions stopped. Reset manually in Settings.")
 
 
 def reset_breaker(db):
@@ -127,7 +127,7 @@ def send_tg(db, text: str):
                                      headers={"Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=15)
     except Exception:
-        pass  # notif gagal = jangan matikan pipeline (fail-open)
+        pass  # notification failure must not kill the pipeline (fail-open)
 
 
 SKIP_TTL_HARI = 7
@@ -137,14 +137,14 @@ def generate_for(db, pid: int, name: str, enrichment: str) -> int:
     tokens = name_tokens(name)
     chat = chatter_for(db, tokens)
     if len(chat) < MIN_CHATTER:
-        # Skip WAJIB bertanggal. Dulu tanpa `at`, query "belum pernah di-generate"
-        # menganggapnya selesai → project terkunci permanen walau chatter nanti
-        # bertambah. Sekarang skip kedaluwarsa setelah SKIP_TTL_HARI.
+        # A skip MUST be dated. Without `at`, the "never generated" query used to
+        # treat it as finished → the project stayed locked even when chatter later
+        # grew. Now a skip expires after SKIP_TTL_HARI.
         db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                    (f"missions_done:{pid}",
                     json.dumps({"skipped": "chatter kurang", "n": len(chat), "at": now_iso()})))
         db.commit()
-        return -1  # skip jujur, bisa dicoba lagi nanti
+        return -1  # honest skip, can be retried later
 
     system = (
         "You design a farming mission checklist for a crypto airdrop project (Galxe-style). "
@@ -168,7 +168,7 @@ def generate_for(db, pid: int, name: str, enrichment: str) -> int:
         v = llm_call(system, user)
     except Exception as e:
         bump_breaker(db)
-        print(f"🚨 hat-missions: LLM gagal untuk {name} — {type(e).__name__}: {str(e)[:80]}")
+        print(f"🚨 hat-missions: LLM failed for {name} — {type(e).__name__}: {str(e)[:80]}")
         return -2
 
     missions = (v or {}).get("missions") or []
@@ -181,7 +181,7 @@ def generate_for(db, pid: int, name: str, enrichment: str) -> int:
         freq = m.get("freq") if m.get("freq") in ("once", "daily", "weekly") else "once"
         link = (m.get("link") or "").strip()
         if not link.startswith("http") or "t.me" in link or link not in chat_all:
-            link = ""  # pagar: karangan dibuang
+            link = ""  # guard: invented links are dropped
         source = (m.get("source") or "").strip()[:200]
         db.execute("INSERT INTO tasks(project_id, title, freq, link, chain, created_at, kind) "
                    "VALUES(?,?,?,?,?,?, 'manual')",
@@ -192,7 +192,7 @@ def generate_for(db, pid: int, name: str, enrichment: str) -> int:
                (f"missions_done:{pid}", json.dumps({"n": len(added), "at": now_iso()})))
     db.commit()
     if added:
-        send_tg(db, f"🆕 <b>MISI BARU — {name}</b>\n" + "\n".join(added[:8]))
+        send_tg(db, f"🆕 <b>NEW MISSIONS — {name}</b>\n" + "\n".join(added[:8]))
     return len(added)
 
 
@@ -207,11 +207,11 @@ def main() -> int:
         if int(setting(db, "llm_breaker_fails", "0") or 0) >= 10:
             return 0
 
-        # proyek active yang belum pernah di-generate (missions_done:<pid> nol entri)
-        # Locked = sudah sukses, ATAU skip yang masih dalam masa berlaku.
-        # Perbandingan pakai datetime nyata, BUKAN LIKE pada string ISO —
-        # LIKE '%2026-11-23%' juga cocok dengan 2026-11-23..2026-11-30 apa pun
-        # jamnya, jadi skip 1 hari ikut lolos (bug yang tertangkap uji).
+        # active projects never generated (missions_done:<pid> has no entry)
+        # Locked = already succeeded, OR a skip still inside its validity window.
+        # The comparison uses real datetimes, NOT LIKE on the ISO string —
+        # LIKE '%2026-11-23%' also matches 2026-11-23..2026-11-30 whatever the
+        # time, so a 1-day skip leaked through (bug caught by the test).
         cutoff = datetime.now(timezone.utc) - timedelta(days=SKIP_TTL_HARI)
         locked = set()
         for k, v in db.execute(
@@ -226,17 +226,17 @@ def main() -> int:
             except Exception:
                 info = {}
             if info.get("skipped") != "chatter kurang":
-                locked.add(pid_l)          # sukses / nol entri nyata -> kunci
+                locked.add(pid_l)          # success / a real zero-entry run -> lock
                 continue
             at = info.get("at")
             try:
                 at_dt = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
             except Exception:
-                continue                    # skip lama tanpa `at` -> biarkan lepas
+                continue                    # old skip without `at` -> let it go
             if at_dt.tzinfo is None:
                 at_dt = at_dt.replace(tzinfo=timezone.utc)
             if at_dt > cutoff:
-                locked.add(pid_l)          # skip masih berlaku
+                locked.add(pid_l)          # the skip is still in effect
 
         rows = [
             r for r in db.execute(
@@ -253,11 +253,11 @@ def main() -> int:
             n = generate_for(db, pid, name, enrichment)
             if n == -2:
                 tripped = True
-                break  # breaker naik — berhenti run ini
-            print(f"[hat-missions] {name}: {n} misi" if n >= 0 else f"[hat-missions] {name}: skip (chatter kurang)")
+                break  # breaker tripped — stop this run
+            print(f"[hat-missions] {name}: {n} missions" if n >= 0 else f"[hat-missions] {name}: skip (not enough chatter)")
 
-        # P1-10: dulu reset_breaker() dipanggil tanpa syarat → streak selalu 0,
-        # breaker 10x tidak pernah tercapai. Reset hanya kalau run tidak trip.
+        # P1-10: reset_breaker() used to be called unconditionally → the streak was
+        # always 0 and the 10x breaker never tripped. Reset only when the run didn't trip.
         if not tripped:
             reset_breaker(db)
         return 0

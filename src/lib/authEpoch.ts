@@ -2,22 +2,22 @@ import fs from "fs";
 import path from "path";
 
 /**
- * Epoch sesi — satu angka acak di `data/auth-epoch`.
+ * Session epoch — one random number in `data/auth-epoch`.
  *
- * Kenapa: cookie `at_auth` umurnya 30 hari dan dulu nol cara mencabutnya
- * selain mengganti APP_PIN (yang berarti edit env + restart). Sekarang token
- * = sha256(`at:<pin>:<epoch>`), jadi menulis epoch baru = SEMUA cookie lama
- * mati seketika, PIN tidak berubah.
+ * Why: the `at_auth` cookie lives 30 days and there used to be no way to revoke it
+ * short of changing APP_PIN (which means editing env + restarting). The token is
+ * now sha256(`at:<pin>:<epoch>`), so writing a new epoch = EVERY old cookie
+ * dies instantly, with the PIN unchanged.
  *
- * Kompatibilitas: file belum ada = token bentuk lama sha256(`at:<pin>`).
- * Cookie yang sudah terpasang sebelum fitur ini tetap sah sampai revoke
- * pertama — deploy tidak memaksa login ulang.
+ * Compatibility: no file yet = the old token form sha256(`at:<pin>`).
+ * Cookies already installed before this feature stay valid until the first
+ * revoke — a deploy does not force a re-login.
  *
- * TANPA cache (2 Des): versi pertama meng-cache epoch 1 detik. Proxy dan
- * route handler ternyata modul terpisah, jadi cache di satu modul tidak
- * terlihat modul lain → setelah revoke, login menerbitkan token bentuk LAMA
- * sementara proxy sudah menuntut bentuk BARU (cookie sah langsung 307).
- * Baca file 17 byte per request jauh lebih murah daripada bug itu.
+ * NO cache (2 Dec): the first version cached the epoch for 1 second. The proxy and
+ * route handlers turned out to be separate modules, so a cache in one module is not
+ * visible to the other → after a revoke, login issued the OLD token form
+ * while the proxy already demanded the NEW one (a valid cookie got an instant 307).
+ * Reading a 17-byte file per request is far cheaper than that bug.
  */
 const FILE = path.join(process.cwd(), "data", "auth-epoch");
 
@@ -25,11 +25,11 @@ export function readEpoch(): string {
   try {
     return fs.readFileSync(FILE, "utf8").trim();
   } catch {
-    return ""; // belum pernah revoke
+    return ""; // never revoked yet
   }
 }
 
-/** Tulis epoch baru (atomik: tmp + rename). Mengembalikan nilai baru. */
+/** Write a new epoch (atomic: tmp + rename). Returns the new value. */
 export function rotateEpoch(): string {
   const v = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
@@ -39,7 +39,7 @@ export function rotateEpoch(): string {
   return v;
 }
 
-/** Token cookie yang sah untuk PIN saat ini. Satu-satunya sumber derivasi. */
+/** The valid cookie token for the current PIN. The single derivation source. */
 export async function authToken(pin: string): Promise<string> {
   const epoch = readEpoch();
   const msg = epoch ? `at:${pin}:${epoch}` : `at:${pin}`;

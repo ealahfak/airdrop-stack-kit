@@ -25,18 +25,18 @@ from .log import get_logger
 log = get_logger("session")
 
 PROFILES = {
-    # `data-testid=SideNav_AccountSwitcher_Button` sudah tidak ada di UI 2026.
-    # Penanda sekarang dicek di `_alive()`: link "Profil" di nav (generik, tidak
-    # di-hardcode ke satu handle) + tidak ada tombol login.
+    # `data-testid=SideNav_AccountSwitcher_Button` is gone from the 2026 UI.
+    # The marker is now checked in `_alive()`: the "Profil" link in the nav (generic, not
+    # hardcoded to one handle) + no login button.
     "x": {"url": "https://x.com/home", "ok": ["/home", "data-testid=AppTabBar_Home_Link"]},
     "discord": {"url": "https://discord.com/app", "ok": ["app-mount", "data-list-id=guildsnav"]},
     "telegram": {"url": "https://web.telegram.org/k/", "ok": ["chatlist", "ChatList"]},
-    # UI Gmail 2026 (locale ID): penandanya `[gh=cm]` / aria-label "Kotak".
+    # Gmail 2026 UI (ID locale): its marker is `[gh=cm]` / aria-label "Kotak".
     "gmail": {"url": "https://mail.google.com/mail/u/0/#inbox",
               "ok": ["[gh=cm]", "[aria-label*=Inbox]", "[aria-label*=Kotak]", "div[role=main]"]},
-    # myaccount.google.com 2026: `[data-email]` dan teks Inggris sudah tidak ada
-    # (locale ID -> "Akun Google"). Penanda yang bertahan: link SignOutOptions
-    # (hanya muncul saat login) + judul halaman "Akun Google".
+    # myaccount.google.com 2026: `[data-email]` and the English text are gone
+    # (ID locale -> "Akun Google"). The markers that survived: the SignOutOptions link
+    # (only present when logged in) + the page title "Akun Google".
     "google": {"url": "https://myaccount.google.com/",
                "ok": ['a[href*="SignOutOptions"]', "title=Akun Google"]},
 }
@@ -55,7 +55,7 @@ async def _alive(page, name: str) -> bool:
     if name == "x":
         if await page.locator('[data-testid=loginButton], a[href="/login"]').count():
             return False
-        # UI 2026: link Profil di nav = bukti sesi; testid lama sudah mati.
+        # 2026 UI: the Profil link in the nav = session proof; the old testid is dead.
         try:
             n = await page.locator(
                 'nav a[aria-label="Profil"], nav a[aria-label="Profile"]').count()
@@ -71,7 +71,7 @@ async def _alive(page, name: str) -> bool:
                     return True
                 continue
             if sel.startswith("title="):
-                # Penanda judul halaman (dipakai saat locale mengubah teks UI).
+                # Page-title marker (used where the locale changes the UI text).
                 if sel[6:].lower() in (await page.title()).lower():
                     return True
                 continue
@@ -100,8 +100,8 @@ async def check(identity_id: str, name: str, *, headless: bool | None = None, br
         alive = await _alive(b.page, name)
         if alive:
             await warm(identity_id, name, browser=b, _quiet=True)
-            # bukti hidup = daftarkan ke registry, supaya `aa social detect`
-            # tidak perlu membuka browser lagi untuk platform ini.
+            # live proof = register into the registry, so `aa social detect`
+            # no longer has to open a browser for this platform.
             try:
                 register(identity_id, name, None, meta={"via": "check"})
             except Exception:  # noqa: BLE001
@@ -130,8 +130,8 @@ async def warm(identity_id: str, name: str, *, browser=None, _quiet: bool = Fals
         await page.mouse.wheel(0, -random.randint(100, 400))
         await browser.human_wait(1.0, 2.5)
         saved = await save(identity_id, browser)
-        # warm tanpa probe tidak tahu sesi masih hidup atau tidak. Cek murah di
-        # halaman yang sama supaya `warm_all` bisa melaporkan state nyata.
+        # warm without a probe cannot tell whether the session is still alive. A cheap check on
+        # the same page lets `warm_all` report the real state.
         alive = await _alive(page, name) if name in PROFILES else True
         db.event("session", f"warm {name} ({'ok' if alive else 'logged_out'})", identity_id)
         return {"platform": name, "warmed": True, "state": "ok" if alive else "logged_out",
@@ -178,33 +178,33 @@ async def ensure(identity_id: str, name: str, *, headless: bool | None = None) -
 
 
 # ---------------------------------------------------------------- detection
-# Tabel `identities` TIDAK punya kolom `socials`. Status akun hanya boleh dibaca
-# dari dua sumber nyata: tabel `socials` (registry hasil login/probe) dan vault
-# (kredensial sesi yang benar-benar bisa dipakai). Bug lama membaca
-# row["socials"] dari identities → selalu kosong → semua akun dilaporkan false.
+# The `identities` table has NO `socials` column. Account status may only be read
+# from two real sources: the `socials` table (the registry written by login/probe) and the vault
+# (session credentials that can actually be used). The old bug read
+# row["socials"] off identities → always empty → every account reported false.
 
 def _vault_evidence(identity_id: str) -> dict[str, str]:
-    """Bukti sesi yang tersegel di vault, per platform."""
+    """Session evidence sealed in the vault, per platform."""
     ev: dict[str, str] = {}
     if vault.get_secret(f"tg:{identity_id}"):
-        ev["telegram"] = "telegram StringSession di vault"
+        ev["telegram"] = "telegram StringSession in the vault"
     if vault.get_secret(f"xcookies:{identity_id}"):
-        ev["x"] = "cookie auth_token/ct0 di vault"
+        ev["x"] = "auth_token/ct0 cookie in the vault"
     if vault.get_secret(f"dc:{identity_id}"):
-        ev["discord"] = "user token di vault"
+        ev["discord"] = "user token in the vault"
     if vault.get_secret(f"imap:{identity_id}"):
-        # HANYA gmail. App-password IMAP membuktikan inbox, BUKAN sesi akun
-        # Google — `google` butuh bukti sendiri (myaccount.google.com).
-        ev["gmail"] = "IMAP app-password di vault"
+        # gmail ONLY. An IMAP app-password proves the inbox, NOT the Google
+        # account session — `google` needs its own proof (myaccount.google.com).
+        ev["gmail"] = "IMAP app-password in the vault"
     return ev
 
 
 def register(identity_id: str, platform: str, handle: str | None, *,
              status: str = "active", meta: dict | None = None) -> None:
-    """Catat akun yang TERBUKTI hidup ke registry `socials`.
+    """Record an account PROVEN alive into the `socials` registry.
 
-    `status` default "active" — akun yang dulu `stale` otomatis pulih saat
-    probe berikutnya berhasil (tanpa ini, stale lengket selamanya).
+    `status` defaults to "active" — an account that was `stale` recovers automatically on
+    the next successful probe (without this, stale sticks forever).
     """
     if platform not in PROFILES:
         raise Denied(f"unknown platform {platform}")
@@ -256,30 +256,30 @@ def _live_gmail_async(identity_id: str) -> dict:
 
 
 async def _probe_one(identity_id: str, name: str, headless: bool | None) -> dict:
-    """Satu platform, di dalam event loop yang sudah ada (tanpa asyncio.run)."""
+    """One platform, inside the event loop that already exists (no asyncio.run)."""
     if name == "telegram":
         return await asyncio.to_thread(_live_telegram_async, identity_id)
     if name == "gmail":
         return await asyncio.to_thread(_live_gmail_async, identity_id)
-    # `google` = akun Google penuh -> harus lewat browser, bukan IMAP.
+    # `google` = the full Google account -> must go through a browser, not IMAP.
     return await _live_browser(identity_id, name, headless)
 
 
 async def detect_live(identity_id: str, *, platforms: list[str] | None = None,
                       headless: bool | None = None) -> dict:
-    """Versi async dari detect(live=True) — pakai ini dari dalam event loop."""
+    """Async version of detect(live=True) — use this from inside an event loop."""
     iid = db.identity(identity_id)["id"]
     names = [p for p in (platforms or list(PROFILES)) if p in PROFILES]
     results: dict[str, dict] = {}
     for name in names:
         results[name] = await _probe_one(iid, name, headless)
-    # base HARUS memakai filter yang sama — tanpa ini, `platforms=["x"]` tetap
-    # mengembalikan kelima platform (bug: filter sync vs async tidak konsisten).
+    # base MUST use the same filter — otherwise `platforms=["x"]` still
+    # returns all five platforms (bug: the sync vs async filter was inconsistent).
     return _apply_detect(iid, results, live=True, base=_base_accounts(iid, platforms))
 
 
 def _base_accounts(identity_id: str, platforms: list[str] | None = None) -> list[dict]:
-    """Status dari registry + vault saja (tanpa jaringan)."""
+    """Status from the registry + vault only (no network)."""
     reg = db.socials_of(identity_id)
     ev = _vault_evidence(identity_id)
     email = (db.email_of(identity_id) or {}).get("address")
@@ -306,10 +306,10 @@ def _base_accounts(identity_id: str, platforms: list[str] | None = None) -> list
 
 def detect(identity_id: str, *, live: bool = False, platforms: list[str] | None = None,
            headless: bool | None = None) -> dict:
-    """Satu sumber kebenaran: akun mana yang benar-benar ada untuk identity ini.
+    """The single source of truth: which accounts really exist for this identity.
 
-    Tanpa `live`: registry `socials` + vault (murah, tanpa buka browser).
-    Dengan `live`: benar-benar membuka platform, lalu hasilnya didaftarkan.
+    Without `live`: the `socials` registry + vault (cheap, no browser launch).
+    With `live`: actually opens the platform, then registers the result.
     """
     ident = db.identity(identity_id)
     iid = ident["id"]
@@ -325,8 +325,8 @@ def detect(identity_id: str, *, live: bool = False, platforms: list[str] | None 
                 results[acc["platform"]] = asyncio.run(
                     _probe_one(iid, acc["platform"], headless))
         else:
-            raise Denied("detect(live=True) dipanggil dari dalam event loop — "
-                         "pakai `await session.detect_live(...)`")
+            raise Denied("detect(live=True) called from inside an event loop — "
+                         "use `await session.detect_live(...)`")
         return _apply_detect(iid, results, live=True, base=accounts,
                              label=ident.get("label"), email=email)
 
@@ -357,9 +357,9 @@ def _apply_detect(identity_id: str, results: dict[str, dict], *, live: bool,
             register(identity_id, name, acc["handle"], meta=res.get("meta") or {})
         elif state == "logged_out" and acc["linked"]:
             acc["status"] = "stale"
-            # Persist supaya `detect` berikutnya (tanpa --live) tidak lagi
-            # melaporkan akun mati sebagai aktif. Handle dipertahankan: yang
-            # basi cuma sesinya, bukan identitas akunnya.
+            # Persist it so the next `detect` (without --live) no longer
+            # reports a dead account as active. The handle is kept: only the
+            # session went stale, not the account identity.
             try:
                 db.set_social(identity_id, name, acc["handle"] or "", status="stale",
                               meta={"stale_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
@@ -381,7 +381,7 @@ def _apply_detect(identity_id: str, results: dict[str, dict], *, live: bool,
 
 
 def status(identity_id: str) -> list[dict]:
-    """Bentuk lama (list) — dipertahankan untuk pemanggil lama; isinya dari detect()."""
+    """Legacy shape (list) — kept for old callers; the contents come from detect()."""
     d = detect(identity_id)
     rows = [{"platform": a["platform"], "linked": a["linked"], "handle": a["handle"],
              "status": a["status"], "evidence": a["evidence"],
@@ -391,10 +391,10 @@ def status(identity_id: str) -> list[dict]:
 
 
 async def warm_all(identity_id: str, *, headless: bool | None = None) -> list[dict]:
-    """Panaskan semua sesi browser yang terdaftar, lalu catat hasilnya.
+    """Warm every registered browser session, then record the outcome.
 
-    Platform non-browser (telegram/gmail/google) dilewati — tidak punya sesi
-    browser untuk dipanaskan. Hasil probe dipakai untuk menandai `stale`.
+    Non-browser platforms (telegram/gmail/google) are skipped — they have no browser
+    session to warm. The probe result is used to mark `stale`.
     """
     iid = db.identity(identity_id)["id"]
     names = [p for p in db.socials_of(iid)
@@ -406,10 +406,10 @@ async def warm_all(identity_id: str, *, headless: bool | None = None) -> list[di
         except Denied as e:
             out.append({"platform": name, "error": str(e)[:120]})
         await asyncio.sleep(random.uniform(3, 8))
-    # Jejak terakhir warm disimpan supaya autopilot bisa membedakan "belum
-    # pernah dipanaskan" dari "dipanaskan tapi gagal".
+    # The last warm trace is stored so autopilot can tell "never warmed"
+    # apart from "warmed but failed".
     try:
-        # kv_set sudah melakukan json.dumps sendiri — kirim dict, bukan string.
+        # kv_set already does its own json.dumps — send a dict, not a string.
         db.kv_set(f"warm:{iid}", {
             "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "platforms": {r.get("platform"): r.get("state") or r.get("error") for r in out},

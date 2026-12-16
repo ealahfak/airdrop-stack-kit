@@ -1,8 +1,8 @@
 name: gate-exec
 
-# Bukti 44/44 sebelumnya hanya ada di satu host. Job ini menjalankannya di runner
-# bersih. Sengaja TIDAK jalan tiap commit: suite butuh ~15 menit (tiap case
-# menunggu proses hat-exec sungguhan), jadi biayanya dibatasi ke main + manual.
+# The 44/44 evidence used to exist on one host only. This job runs it on a clean
+# runner. Deliberately NOT on every commit: the suite needs ~15 minutes (each case
+# waits for a real hat-exec process), so the cost is capped to main + manual.
 on:
   workflow_dispatch:
   push:
@@ -25,8 +25,8 @@ on:
       - "docs/**"
 
 jobs:
-  # Uji cepat (≤3 menit): jalan untuk SETIAP path di atas, supaya perubahan
-  # setup.sh/config/tests tidak lolos tanpa temuan. Suite 15 menit tetap di `suite`.
+  # Fast test (≤3 minutes): runs for EVERY path above, so a change to
+  # setup.sh/config/tests never slips through untested. The 15-minute suite stays in `suite`.
   fast:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -49,7 +49,7 @@ jobs:
           cache: pip
           cache-dependency-path: agent/requirements.txt
 
-      - name: deps agent (untuk uji unit)
+      - name: agent deps (for the unit tests)
         run: pip install -q -r agent/requirements.txt
 
       - name: uji negatif gate & dana (P0)
@@ -61,22 +61,25 @@ jobs:
       - name: uji negatif P1 (vault/SSRF/proof/gitignore)
         run: python agent/tests/test-p1-20261216.py
 
-      - name: syntax skrip shell
+      - name: shell script syntax
         run: |
           bash -n setup.sh
           for f in scripts/*.sh; do bash -n "$f"; done
 
-      # Gate rahasia default harus MERAH: kalau hijau, instalasi publik membawa
-      # PIN/token contoh dan gerbangnya tidak berfungsi.
-      - name: gate rahasia default (harus MERAH)
+      - name: language guard (code comments must be English)
+        run: ./scripts/check-language.sh
+
+      # The default-secret gate must go RED: if it is green, the public install
+      # ships the sample PIN/token and the gate does nothing.
+      - name: default-secret gate (must be RED)
         run: |
           printf 'APP_PIN=123456\nCRON_TOKEN=change-me-to-random-32-chars\n' > .env.local
           set +e
           out=$(./setup.sh --check 2>&1); rc=$?
           set -e
           echo "$out" | tail -20
-          [ "$rc" != "0" ] || { echo "GAGAL: --check menerima rahasia contoh"; exit 1; }
-          echo "$out" | grep -q "APP_PIN masih contoh" || { echo "GAGAL: baris APP_PIN tidak muncul"; exit 1; }
+          [ "$rc" != "0" ] || { echo "FAILED: --check accepted an example secret"; exit 1; }
+          echo "$out" | grep -q "APP_PIN is still the example" || { echo "FAILED: the APP_PIN line never appeared"; exit 1; }
 
   suite:
     runs-on: ubuntu-latest
@@ -93,9 +96,9 @@ jobs:
 
       - run: npm run build
 
-      # Suite menyalin data/airdrop.db sebagai basis kasus uji. Di runner kosong
-      # file itu belum ada, jadi server dinyalakan sekali agar modul db.ts
-      # membuat skema, lalu dimatikan.
+      # The suite copies data/airdrop.db as the base for its cases. On an empty runner
+      # that file does not exist yet, so the server is started once to let db.ts create
+      # the schema, then stopped.
       - name: buat DB dari server pertama
         run: |
           npm start -- -p 3199 &
@@ -109,9 +112,9 @@ jobs:
           [ -s data/airdrop.db ] || { echo "data/airdrop.db tidak terbentuk"; exit 1; }
           sqlite3 data/airdrop.db ".tables" || true
 
-      # Suite membuat screenshot bukti palsu lewat PIL (sama seperti eksekutor
-      # asli saat menilai proof). Tanpa ini suite berhenti di pemeriksaan awal.
-      - name: deps sistem
+      # The suite fakes proof screenshots through PIL (the same way the real
+      # executor judges proof). Without it the suite stops at the first check.
+      - name: system deps
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq python3-pil sqlite3
@@ -119,8 +122,8 @@ jobs:
       - name: gate lokasi home agent (statis)
         run: bash scripts/audit-aa-home.sh
 
-      # A1: kalau route kembali membaca ~/.airdrop-agent, instalasi bersih akan
-      # menampilkan isi home host lain. Cek perilaku = satu-satunya yang menangkapnya.
+      # A1: if the route reads ~/.airdrop-agent again, a clean install shows another
+      # host's home contents. A behavior check is the only thing that catches it.
       - name: gate lokasi home agent (perilaku HTTP)
         run: |
           echo "APP_PIN=ci-pin" > .env.local

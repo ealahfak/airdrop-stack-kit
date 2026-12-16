@@ -2,26 +2,26 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { todayWIB, parseDay } from "@/lib/day";
 
-// Fase A auto-done (RANCANGAN-auto-done.md): hook cron/runner → centang task harian.
-// Bearer cron (proxy /api/cron/*). Buktinya di pemanggil (runner); API cuma jalur tulis
-// idempoten. Nol over-claim: project/task nggak ketemu = 404 jujur, bukan ok palsu.
+// Phase A auto-done (RANCANGAN-auto-done.md): a cron/runner hook → ticks the daily task.
+// Cron Bearer (proxy /api/cron/*). The proof lives with the caller (runner); the API is just the write path
+// idempotent. No over-claim: project/task not found = an honest 404, not a fake ok.
 export async function POST(req: Request) {
   const { project, task_keyword, keyword, day } = (await req.json().catch(() => ({}))) as {
     project?: string; task_keyword?: string; keyword?: string; day?: string;
   };
   const kw = (task_keyword ?? keyword ?? "").trim().toLowerCase();
   if (!project?.trim() || !kw) {
-    return NextResponse.json({ error: "project + task_keyword wajib" }, { status: 400 });
+    return NextResponse.json({ error: "project + task_keyword required" }, { status: 400 });
   }
-  // Runner mengirim slug workspace ("titan-exchange") atau nama ("Titan Exchange");
-  // dulu cuma name yang dicocokkan → 404 senyap untuk semua slug.
+  // The runner sends the workspace slug ("titan-exchange") or the name ("Titan Exchange");
+  // only the name used to be matched → a silent 404 for every slug.
   const key = project.trim();
   const p = db.prepare(
     "SELECT id FROM projects WHERE lower(name)=lower(?) OR lower(name)=lower(?) OR lower(workspace)=lower(?) OR lower(workspace) LIKE lower(?)"
   ).get(key, key.replace(/-/g, " "), key, `%/${key}`) as { id: number } | undefined;
   if (!p) return NextResponse.json({ error: `project '${project}' nggak ada` }, { status: 404 });
 
-  // hari = WIB (tracker TZ Asia/Jakarta) — runner lain TZ bebas, kirim day eksplisit kalau mau
+  // day = WIB (tracker TZ Asia/Jakarta) — other runners have a free TZ, send day explicitly if needed
   const today = todayWIB();
   const day_ = parseDay(day) ?? today;
 

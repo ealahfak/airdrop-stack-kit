@@ -10,7 +10,7 @@ const jbMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains"
 
 export const metadata: Metadata = {
   title: "Airdrop Tracker",
-  description: "Screener airdrop, papan kartu, validasi, dan eksekutor quest.",
+  description: "Airdrop screener, card board, validation, and quest executor.",
   manifest: "/manifest.webmanifest",
 };
 
@@ -25,8 +25,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="id">
       <body className={`${nunito.variable} ${jbMono.variable} min-h-dvh bg-base text-ink antialiased`}>
-        {/* SDK Telegram: tanpa ini window.Telegram nggak pernah ada → Mini App
-            jatuh ke /login walau initData server-side sudah benar. */}
+        {/* Telegram SDK: without it window.Telegram never exists → the Mini App
+            falls back to /login even when server-side initData is correct. */}
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
         <PWARegister />
         <TelegramWebApp />

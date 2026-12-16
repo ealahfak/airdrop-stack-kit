@@ -4,12 +4,12 @@ import { promisify } from "util";
 
 const exec = promisify(execFile);
 
-// POST /api/settings/aa-llm-test — tombol "Uji koneksi AA" di Setelan.
-// Proba langsung harness LLM airdrop-agent (humanize.llm) dengan env GRIND_* dari
-// settings aa_llm_* — bukan tebakan. Mirip llm-test tapi khusus jalur AA.
+// POST /api/settings/aa-llm-test — the "Test AA connection" button in Settings.
+// Probes the airdrop-agent LLM harness directly (humanize.llm) with the GRIND_* env from
+// the aa_llm_* settings — not a guess. Similar to llm-test but specific to the AA path.
 export async function POST(req: Request) {
   try {
-    // {all:true} -> uji keempat jalur LLM (chat/radar/step/dsl), bukan satu ping.
+    // {all:true} -> test all four LLM lanes (chat/radar/step/dsl), not a single ping.
     const body = (await req.json().catch(() => ({}))) as { all?: boolean };
     const args = ["./scripts/aa-llm-probe.py"];
     if (body?.all) args.push("--all");

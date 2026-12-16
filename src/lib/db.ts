@@ -8,12 +8,12 @@ fs.mkdirSync(dir, { recursive: true });
 const db = new Database(path.join(dir, "airdrop.db"));
 db.pragma("journal_mode = WAL");
 db.pragma("busy_timeout = 5000");
-// FK dideklarasikan di skema (REFERENCES projects/tasks) tapi SQLite mematikannya
-// secara default — tanpa baris ini ON DELETE CASCADE tidak pernah jalan (P1 16 Des).
+// FKs are declared in the schema (REFERENCES projects/tasks) but SQLite disables them
+// by default — without this line ON DELETE CASCADE never fires (P1 16 Dec).
 db.pragma("foreign_keys = ON");
 
-// Skema ini = MIRROR dari DB live (hasil migrasi F2-F5a). CREATE IF NOT EXISTS
-// nol-op di DB existing — migrasi additive manual tetap WAJIB (ALTER eksplisit).
+// This schema is a MIRROR of the live DB (the F2-F5a migration result). CREATE IF NOT EXISTS
+// a no-op on an existing DB — the manual additive migration is still REQUIRED (explicit ALTER).
 db.exec(`
 CREATE TABLE IF NOT EXISTS opportunities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,34 +172,34 @@ CREATE TABLE IF NOT EXISTS aa_sync (
 -- SQLite nggak punya ADD COLUMN IF NOT EXISTS — guard manual via pragma di JS.
 `);
 
-// kolom enrichment projects (opsi D) — additive, guard manual (SQLite nol IF NOT EXISTS buat kolom)
-// Worker Next.js mengevaluasi modul ini PARALEL pada DB baru: cek-lalu-ALTER bisa balapan
-// dan memicu "duplicate column name". try/catch = idempoten di bawah balapan.
+// projects.enrichment column (option D) — additive, manual guard (SQLite has no IF NOT EXISTS for columns)
+// Next.js workers evaluate this module IN PARALLEL on a new DB: check-then-ALTER can race
+// and trigger "duplicate column name". try/catch = idempotent under the race.
 function addCol(table: string, col: string, decl: string) {
   const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((r) => r.name);
   if (cols.includes(col)) return;
-  try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`); } catch { /* worker lain sudah menambah */ }
+  try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`); } catch { /* another worker already added it */ }
 }
 addCol("projects", "enrichment", "TEXT");
-// Kolom yang dipakai route fast-path tapi dulu cuma ada di DB hasil migrasi
-// manual: /api/projects baca projects.mode + tulis projects.phase, dan
-// /api/exec/research tulis opportunities.llm_evaluated. Tanpa ini halaman
-// Projects & tombol Analisa ulang balas 500 di instalasi baru.
+// Columns the fast-path routes use that previously existed only in manually
+// migrated DBs: /api/projects reads projects.mode + writes projects.phase, and
+// /api/exec/research writes opportunities.llm_evaluated. Without this the
+// Projects page & the re-analyse button return 500 on a fresh install.
 addCol("projects", "mode", "TEXT");
 addCol("projects", "phase", "TEXT");
 addCol("opportunities", "llm_evaluated", "TEXT");
 
-// P0 screener (9 Des): URL "buat tautan" hidup di entities, bukan di teks.
-// Antrean dua lane (13 Des): 'daily' = rutin berulang (tanpa kuota), 'card' =
-// kartu baru (dibatasi exec_daily_max). ALTER eksplisit — CREATE IF NOT EXISTS
-// nol-op untuk DB yang sudah ada.
+// P0 screener (9 Dec): "link button" URLs live in entities, not in the text.
+// Two-lane queue (13 Dec): 'daily' = recurring routine (no quota), 'card' =
+// new cards (capped by exec_daily_max). Explicit ALTER — CREATE IF NOT EXISTS
+// is a no-op on an existing DB.
 addCol("opportunities", "queue", "TEXT DEFAULT 'card'");
 addCol("messages", "links", "TEXT");
 
-// Build sebelum 15 Des menulis CHECK status lama (tanpa 'valid'/'needs_operator')
-// → eksekutor crash "CHECK constraint failed: status IN (...)". SQLite nggak bisa
-// ALTER CHECK, jadi tabel di-rebuild SEKALI kalau DDL-nya masih versi lama.
-// Idempoten: DB baru sudah punya 'needs_operator' di CREATE di atas → blok dilewati.
+// Builds before 15 Dec wrote the old status CHECK (without 'valid'/'needs_operator')
+// → the executor crashed with "CHECK constraint failed: status IN (...)". SQLite cannot
+// ALTER a CHECK, so the table is rebuilt ONCE when its DDL is still the old version.
+// Idempotent: a new DB already has 'needs_operator' in the CREATE above → the block is skipped.
 {
   const ddl =
     ((db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='opportunities'").get() as
@@ -227,7 +227,7 @@ CREATE TABLE opportunities (
       db.exec("DROP TABLE _opp_old");
       db.exec("COMMIT");
     } catch {
-      try { db.exec("ROLLBACK"); } catch { /* sudah rollback */ }
+      try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
     }
   }
 }

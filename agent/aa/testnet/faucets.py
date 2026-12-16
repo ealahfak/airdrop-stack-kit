@@ -49,9 +49,9 @@ def pick(chain: str, name: str = "") -> dict:
 async def claim(b, identity_id: str, chain: str, name: str = "") -> dict:
     f = pick(chain, name)
     kind = policy.chain(chain).get("kind", "evm")
-    # Mode WM: alamat dari bridge, bukan db.wallets() — tabel wallets aa hanya
-    # berisi burner terarsip, jadi lookup lama selalu kosong dan faucet menolak
-    # "identity has no evm wallet" padahal wallet WM (Executor1) sehat.
+    # WM mode: the address comes from the bridge, not db.wallets() — the aa wallets table
+    # only holds an archived burner, so the old lookup was always empty and the faucet refused
+    # with "identity has no evm wallet" while the WM wallet (Executor1) was healthy.
     from .. import vault as _vault
 
     if _vault.wm_mode():

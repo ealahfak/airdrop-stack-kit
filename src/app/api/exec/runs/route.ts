@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// GET /api/exec/runs?card=191 | ?run=r777-... — run terakhir + langkahnya.
-// Sumber: exec_runs/exec_steps (ditulis hat-exec dari progress.jsonl aa).
+// GET /api/exec/runs?card=191 | ?run=r777-... — the last run + its steps.
+// Source: exec_runs/exec_steps (written by hat-exec from aa progress.jsonl).
 export async function GET(req: Request) {
   const u = new URL(req.url);
   const card = u.searchParams.get("card");

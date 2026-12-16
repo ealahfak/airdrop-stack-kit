@@ -6,20 +6,20 @@ import path from "path";
 import db from "./db";
 import { RETENSI_MS } from "./retensi";
 
-// Port ramping dari v1 tgUser.ts — v2 cuma archive whitelist → tabel messages.
-// Nol OCR/foto pending, nol deep scan, nol topic fetch (fitur v1 yang mati).
+// Lean port of v1 tgUser.ts — v2 only archives the whitelist → messages table.
+// No OCR/pending photos, no deep scan, no topic fetch (dead v1 features).
 
 const API_ID = Number(process.env.TG_API_ID ?? 0);
 const API_HASH = process.env.TG_API_HASH ?? "";
 
 // Sesi Telethon = kredensial: disimpan terenkripsi di data/tg-session.enc (0600),
-// bukan plaintext di tabel settings (audit 16 Des, P0 #9). Kunci = sha256(CRON_TOKEN),
-// jadi tidak ada secret baru yang perlu di-backup — CRON_TOKEN wajib ada.
+// not plaintext in the settings table (audit 16 Dec, P0 #9). Key = sha256(CRON_TOKEN),
+// so there is no new secret to back up — CRON_TOKEN must exist.
 const SESSION_FILE = path.join(process.cwd(), "data", "tg-session.enc");
 
 function sessionKey(): Buffer {
   const secret = (process.env.CRON_TOKEN ?? "").trim();
-  if (!secret) throw new Error("CRON_TOKEN kosong — sesi userbot terenkripsi butuh CRON_TOKEN di .env.local");
+  if (!secret) throw new Error("CRON_TOKEN is empty — the encrypted userbot session needs CRON_TOKEN in .env.local");
   return crypto.createHash("sha256").update(secret).digest();
 }
 
@@ -53,7 +53,7 @@ export function userbotConfigured(): boolean {
 function loadSession(): { session: StringSession; saved: string | null } {
   let saved = readSessionFile();
   if (!saved) {
-    // Migrasi baris lama (plaintext di settings) → file terenkripsi, sekali.
+    // Migrate the old row (plaintext in settings) → encrypted file, once.
     const row = db.prepare("SELECT value FROM settings WHERE key = 'tg_user_session'").get() as
       | { value: string }
       | undefined;
@@ -63,7 +63,7 @@ function loadSession(): { session: StringSession; saved: string | null } {
         writeSessionFile(saved);
         db.prepare("DELETE FROM settings WHERE key = 'tg_user_session'").run();
       } catch {
-        // CRON_TOKEN belum ada: biarkan baris lama supaya sesi tidak hilang.
+        // CRON_TOKEN not set yet: leave the old row so the session is not lost.
       }
     }
   }
@@ -91,7 +91,7 @@ export function deleteSession(): void {
   try {
     fs.unlinkSync(SESSION_FILE);
   } catch {
-    // sudah tidak ada
+    // it is gone now
   }
   db.prepare("DELETE FROM settings WHERE key = 'tg_user_session'").run();
 }
@@ -113,8 +113,8 @@ export interface TgMessage {
   replies: number;
 }
 
-/** URL yang tidak kelihatan di teks: "buat tautan" (text_link), mention, atau preview.
- *  Terukur 9 Des: 17/79 pesan yang gugur gate "tanpa URL" punya URL di sini. */
+/** URLs not visible in the text: "link buttons" (text_link), mentions, or previews.
+ *  Measured 9 Dec: 17/79 messages rejected as "no URL" had their URL here. */
 export function urlsOfMessage(m: unknown): string[] {
   const out: string[] = [];
   const msg = m as { message?: string; entities?: Array<{ url?: string; className?: string; offset?: number; length?: number }>; media?: { webpage?: { url?: string }; webPage?: { url?: string } } };
@@ -137,8 +137,8 @@ interface ChatEntity {
   id?: unknown;
 }
 
-/** Poll semua chat whitelist → arsip messages (UNIQUE chat+msg_id) → balikin pesan.
- *  deep=true: tarik history panjang per chat (scan arsip awal — v1 deep scan). */
+/** Poll every whitelist chat → archive messages (UNIQUE chat+msg_id) → return the messages.
+ *  deep=true: pull the long history per chat (initial archive scan — v1 deep scan). */
 export async function pollChats(limitPerChat = 500, deep = false): Promise<{
   messages: TgMessage[];
   newCount: number;
@@ -146,16 +146,16 @@ export async function pollChats(limitPerChat = 500, deep = false): Promise<{
   error?: string;
 }> {
   const made = await makeClient();
-  if (!made) return { messages: [], newCount: 0, sessionLost: false, error: "userbot belum dikonfig (TG_API_ID/HASH)" };
+  if (!made) return { messages: [], newCount: 0, sessionLost: false, error: "userbot is not configured (TG_API_ID/HASH)" };
   const { client, hadSession } = made;
   if (!hadSession) {
     await client.destroy();
-    // P1-7b: bedakan "belum pernah login" vs "sesi mati". Dulu dua-duanya balik
-    // {sessionLost:false, error:undefined} → poll melaporkan sehat padahal nol pesan.
+    // P1-7b: tell "never logged in" apart from "session dead". Both used to return
+    // {sessionLost:false, error:undefined} → the poll reported healthy with zero messages.
     const saved = loadSession().saved;
     return saved
-      ? { messages: [], newCount: 0, sessionLost: true, error: "sesi userbot mati / tak diotorisasi — login ulang" }
-      : { messages: [], newCount: 0, sessionLost: false, error: "userbot belum login (nol sesi tersimpan)" };
+      ? { messages: [], newCount: 0, sessionLost: true, error: "userbot session dead / not authorised — log in again" }
+      : { messages: [], newCount: 0, sessionLost: false, error: "userbot not logged in (no stored session)" };
   }
   const monitored = getMonitoredChats();
   const messages: TgMessage[] = [];
@@ -171,7 +171,7 @@ export async function pollChats(limitPerChat = 500, deep = false): Promise<{
         const msgs = await client.getMessages(d.entity, { limit: deep ? 400 : limitPerChat });
         for (const m of msgs) {
           const text = (m.message ?? "").trim();
-          if (!text) continue; // v2: nol OCR — pesan foto tanpa teks di-skip
+          if (!text) continue; // v2: no OCR — photo messages with no text are skipped
           const link = username ? `https://t.me/${username}/${m.id}` : `https://t.me/c/${entity.id}/${m.id}`;
           const urls = urlsOfMessage(m);
           const raw = m as unknown as {
@@ -181,19 +181,19 @@ export async function pollChats(limitPerChat = 500, deep = false): Promise<{
           const reactions = raw.reactions?.results?.reduce((n, r) => n + (r.count ?? 0), 0) ?? 0;
           const replies = raw.replies?.replies ?? 0;
           const date = m.date ? new Date(m.date * 1000) : new Date();
-          // F0-A (30 Nov): kebijakan retensi K4 = 7 hari. Baris di luar window
-          // TIDAK ditulis sama sekali. Dulu poll (limit 20) untuk chat < 20 pesan
-          // selalu menarik SELURUH riwayat dan menanam ulang baris yang baru saja
-          // dipangkas retensi → retensi tidak pernah konvergen.
+          // F0-A (30 Nov): K4 retention policy = 7 days. Rows outside the window are
+          // NOT written at all. The poll (limit 20) used to re-pull the WHOLE history for chats with < 20
+          // messages and re-plant rows that retention had just
+          // trimmed → retention never converged.
           if (date.getTime() < Date.now() - RETENSI_MS) continue;
-          // Counter jujur: ON CONFLICT DO UPDATE juga balik changes=1, jadi dulu
-          // 191 pesan lama dilaporkan "baru" tiap poll. Cek eksistensi dulu.
+          // Honest counter: ON CONFLICT DO UPDATE also returns changes=1, so
+          // 191 old messages were reported as "new" on every poll. Check existence first.
           const seen = db
             .prepare("SELECT 1 FROM messages WHERE chat=? AND msg_id=?")
             .get(chatKey, m.id);
-          // `date` sengaja TIDAK di-update saat konflik: tanggal milik Telegram dan
-          // tidak pernah berubah, jadi menulisnya ulang cuma membuka jalan baris
-          // hidup kembali di luar kebijakan retensi.
+          // `date` is deliberately NOT updated on conflict: the date belongs to Telegram and
+          // never changes, so rewriting it only opens a path for rows
+          // to come back to life outside the retention policy.
           db.prepare(
             "INSERT INTO messages (chat, msg_id, text, date, reactions, replies, links) VALUES (?,?,?,?,?,?,?) " +
               "ON CONFLICT(chat, msg_id) DO UPDATE SET reactions=excluded.reactions, replies=excluded.replies, links=excluded.links",

@@ -6,7 +6,7 @@ const AIRDROP_ROOT = "./workspace";
 const TEMPLATE_DIR = "./templates/_template";
 const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 
-/** slug ketat: lowercase, [^a-z0-9]→-, collapse, trim, max 40. Kosong = nggak lolos gate. */
+/** strict slug: lowercase, [^a-z0-9]→-, collapse, trim, max 40. Empty = fails the gate. */
 export function slugify(name: string): string {
   return name
     .toLowerCase()
@@ -17,9 +17,9 @@ export function slugify(name: string): string {
 }
 
 /**
- * Tabrakan nama — BUKAN reuse buta: folder dipakai ulang HANYA kalau meta.json-nya
- * punya tracker_project_id sama (re-adopt project yang sama). Selain itu (beda id,
- * nol, meta rusak/hilang) → slug di-suffix (-2, -3, ...).
+ * Name collision — NOT blind reuse: the folder is reused ONLY when its meta.json
+ * carries the same tracker_project_id (re-adopting the same project). Otherwise (different id,
+ * zero, broken/missing meta) → the slug is suffixed (-2, -3, ...).
  */
 function resolveSlug(base: string, projectId: number): string {
   let slug = base;
@@ -29,14 +29,14 @@ function resolveSlug(base: string, projectId: number): string {
     try {
       if (JSON.parse(fs.readFileSync(metaPath, "utf8")).tracker_project_id === projectId) return slug;
     } catch {
-      /* meta rusak = bukan project kita → suffix */
+      /* broken meta = not our project → suffix */
     }
     slug = `${base}-${n}`;
   }
-  return `${base}-${Date.now()}`; // jaga loop tak hingga — praktis nggak kena
+  return `${base}-${Date.now()}`; // guards against an infinite loop — practically never hit
 }
 
-/** substitusi {{NAME}} {{SLUG}} {{TYPE}} {{CHAINS}} {{DEADLINE}} {{CREATED}} {{PATH}} {{NOW}} — file tanpa placeholder dilewati */
+/** substitutes {{NAME}} {{SLUG}} {{TYPE}} {{CHAINS}} {{DEADLINE}} {{CREATED}} {{PATH}} {{NOW}} — files without placeholders are skipped */
 function substituteTree(dir: string, vars: Record<string, string>): void {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
@@ -70,7 +70,7 @@ export type WorkspaceOpts = {
   scan?: ScanLite | null;
 };
 
-/** tulis/refresh file khas tracker (meta.json terakhir = penanda "lengkap") */
+/** write/refresh the tracker's own files (meta.json last = the "complete" marker) */
 function writeTrackerFiles(
   dir: string,
   projectId: number,
@@ -96,14 +96,14 @@ function writeTrackerFiles(
   try {
     meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
   } catch {
-    /* meta hilang/rusak (reuse path aneh) — bikin minimal */
+    /* meta missing/broken (odd reuse path) — create a minimal one */
   }
   meta.tracker_project_id = projectId;
   meta.assets = opts.assets ?? [];
   meta.templates = opts.templates ?? [];
   if (opts.scan?.project_type) meta.project_type = opts.scan.project_type;
   if (opts.scan?.signup_required) meta.signup_required = opts.scan.signup_required;
-  if (opts.chains) meta.chains = opts.chains; // template punya [] literal, bukan {{CHAINS}}
+  if (opts.chains) meta.chains = opts.chains; // the template has a literal [], not {{CHAINS}}
   fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
 
   fs.writeFileSync(
@@ -112,7 +112,7 @@ function writeTrackerFiles(
       {
         asset: (opts.assets ?? [])[0] ?? null,
         templates: opts.templates ?? [],
-        schedule: null, // diisi Fase 3 (Stage 4 CABANG)
+        schedule: null, // filled in Phase 3 (Stage 4 BRANCH)
         kill_switch: false,
       },
       null,
@@ -136,11 +136,11 @@ function writeTrackerFiles(
         "## Tipe project",
         ...(s.project_type ?? []).map((t) => `- ${t}`),
         "",
-        "## Bukti tipe (kutipan halaman)",
+        "## Type evidence (page quotes)",
         ...Object.entries(s.project_type_evidence ?? {}).map(([k, v]) => `- **${k}**: ${v}`),
         "",
-        "## Signup yang dibutuhkan",
-        ...(s.signup_required ?? []).map((x) => `- [${x.required ? "wajib" : "opsional"}] ${x.account} — ${x.evidence}`),
+        "## Signups required",
+        ...(s.signup_required ?? []).map((x) => `- [${x.required ? "required" : "optional"}] ${x.account} — ${x.evidence}`),
         "",
         "## Task terdeteksi",
         ...(s.tasks ?? []).map((t) => `- ${JSON.stringify(t)}`),
@@ -154,38 +154,38 @@ function writeTrackerFiles(
 }
 
 /**
- * Hapus folder workspace SATU project (dipakai unadopt). Validasi KETAT —
- * fail closed, nol auto-hapus kalau ragu:
- * - path harus resolve ke DALAM ./workspace (bukan root-nya sendiri)
- * - kalau meta.json ada + punya tracker_project_id, harus cocok projectId
- *   (legacy tanpa field = lolos; symlink = nol auto-hapus)
- * Path nol/kosong = ok (nggak ada yang dihapus, bukan error).
+ * Delete the workspace folder of ONE project (used by unadopt). STRICT validation —
+ * fail closed, no auto-delete when in doubt:
+ * - the path must resolve INSIDE ./workspace (not the root itself)
+ * - if meta.json exists + carries tracker_project_id, it must match projectId
+ *   (legacy without the field = pass; symlink = no auto-delete)
+ * A zero/empty path = ok (nothing is deleted, not an error).
  */
 export function removeWorkspaceDir(workspace: string | null | undefined, projectId?: number): { ok: boolean; error?: string } {
   if (!workspace) return { ok: true };
   const root = path.resolve(AIRDROP_ROOT);
   const dir = path.resolve(workspace);
   if (dir === root || !dir.startsWith(root + path.sep)) {
-    return { ok: false, error: `path di luar workspace root (${workspace}) — nol auto-hapus` };
+    return { ok: false, error: `path outside the workspace root (${workspace}) — no auto-delete` };
   }
-  if (!fs.existsSync(dir)) return { ok: true }; // sudah nggak ada
+  if (!fs.existsSync(dir)) return { ok: true }; // it is already gone
   try {
     if (fs.lstatSync(dir).isSymbolicLink()) {
-      return { ok: false, error: "workspace adalah symlink — nol auto-hapus" };
+      return { ok: false, error: "workspace is a symlink — no auto-delete" };
     }
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
-  // meta.json cocok project? (anti hapus folder orang lain kalau path nyasar)
+  // does meta.json match the project? (prevents deleting someone else's folder on a stray path)
   const metaPath = path.join(dir, "meta.json");
   if (projectId !== undefined && fs.existsSync(metaPath)) {
     try {
       const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as { tracker_project_id?: number };
       if (meta.tracker_project_id !== undefined && meta.tracker_project_id !== projectId) {
-        return { ok: false, error: `meta.json nyimpun project ${meta.tracker_project_id}, bukan ${projectId} — nol auto-hapus` };
+        return { ok: false, error: `meta.json holds project ${meta.tracker_project_id}, not ${projectId} — no auto-delete` };
       }
     } catch {
-      /* meta rusak — izinkan hapus (folder memang milik project ini) */
+      /* broken meta — allow the delete (the folder does belong to this project) */
     }
   }
   try {
@@ -197,9 +197,9 @@ export function removeWorkspaceDir(workspace: string | null | undefined, project
 }
 
 /**
- * Bikin folder workspace ./workspace/<slug>/ dari _template.
- * Throw kalau gagal — pemanggil yang putusin adopt-nya (folder gagal ≠ adopt gagal).
- * Path final dicatat ke projects.workspace; registry.json TIDAK disentuh.
+ * Create the workspace folder ./workspace/<slug>/ from _template.
+ * Throws on failure — the caller decides on adoption (folder failure ≠ adopt failure).
+ * The final path is recorded in projects.workspace; registry.json is NOT touched.
  */
 export function createWorkspace(projectId: number, name: string, opts: WorkspaceOpts = {}): string {
   const slugified = slugify(name);
@@ -212,16 +212,16 @@ export function createWorkspace(projectId: number, name: string, opts: Workspace
   fs.mkdirSync(AIRDROP_ROOT, { recursive: true });
 
   if (fs.existsSync(finalDir)) {
-    // reuse (tracker_project_id sama) — refresh file tracker, JANGAN hapus evidence/ledger lama
+    // reuse (same tracker_project_id) — refresh the tracker files, do NOT delete old evidence/ledger
     writeTrackerFiles(finalDir, projectId, name, slug, opts, now, finalDir);
   } else {
-    fs.rmSync(tmpDir, { recursive: true, force: true }); // sisa tmp keburu mati
+    fs.rmSync(tmpDir, { recursive: true, force: true }); // leftover tmp, already dead
     fs.cpSync(TEMPLATE_DIR, tmpDir, { recursive: true });
     try {
       writeTrackerFiles(tmpDir, projectId, name, slug, opts, now, finalDir);
-      fs.renameSync(tmpDir, finalDir); // atomic — keganti nama sekali jadi
+      fs.renameSync(tmpDir, finalDir); // atomic — renamed in one step
     } catch (e) {
-      fs.rmSync(tmpDir, { recursive: true, force: true }); // gagal di tengah → rm tmp doang
+      fs.rmSync(tmpDir, { recursive: true, force: true }); // failed midway → rm the tmp only
       throw e;
     }
   }

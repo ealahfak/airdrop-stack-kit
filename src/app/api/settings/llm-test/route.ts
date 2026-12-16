@@ -4,9 +4,9 @@ import { promisify } from "util";
 
 const exec = promisify(execFile);
 
-// POST /api/settings/llm-test — tombol UJI di Setelan → LLM.
-// Jalankan probe LLM (provider+model aktif dari settings) via script repo.
-// Probe = panggilan nyata 1x ("balas OK") — bukan dummy.
+// POST /api/settings/llm-test — the TEST button in Settings → LLM.
+// Run an LLM probe (active provider+model from settings) via the repo script.
+// Probe = one real call ("reply OK") — not a dummy.
 export async function POST() {
   try {
     const { stdout } = await exec("/usr/bin/python3", ["./scripts/llm-probe.py"], { timeout: 90_000 });

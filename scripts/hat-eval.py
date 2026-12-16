@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""hat-eval — F6b: evaluasi tier LLM untuk kartu Peluang (no-agent cron).
+"""hat-eval — F6b: LLM tier evaluation for Opportunity cards (no-agent cron).
 
-Ambil maks 3 kartu tier='B' yang llm_evaluated IS NULL → LLM provider-a 2x vote
+Take at most 3 tier='B' cards whose llm_evaluated IS NULL → LLM provider-a 2x vote
 (temperature 0) → verdict:
-  S/A  → verifyClaims klaim (fact-check) → UPDATE tier + notif grup thread 9
-  B    → tier tetap, tandai llm_evaluated='voted'
-  reject (2 vote bilang bukan peluang) → status='skip' + outcome='llm-reject'
-         + catat eval_reject:<day> (audit noteReject pola v1)
-Pagar: flag llm_func_eval, breaker llm_breaker_fails shared, fail-open,
-kartu S/A dari buzz TIDAK diturunkan.
+  S/A  → verifyClaims the claims (fact-check) → UPDATE tier + notify group thread 9
+  B    → tier unchanged, mark llm_evaluated='voted'
+  reject (2 votes say it is not an opportunity) → status='skip' + outcome='llm-reject'
+         + record eval_reject:<day> (audit noteReject, v1 pattern)
+Guards: llm_func_eval flag, shared llm_breaker_fails breaker, fail-open,
+S/A cards from buzz are NOT downgraded.
 
-Env: HAT_DB, HAT_SKIP_NOTIFY=1 (uji senyap).
+Env: HAT_DB, HAT_SKIP_NOTIFY=1 (silent test).
 """
 import json
 import os
@@ -83,7 +83,7 @@ def note_reject(db, name: str, reason: str):
 
 
 def llm_once(card: dict):
-    """Satu panggilan evaluasi via chain provider. Return verdict dict / None."""
+    """One evaluation call through the provider chain. Return the verdict dict / None."""
     provider = flag_db("llm_provider", "provider-a")
     model = flag_db("llm_model") or "deepseek-v4-flash"
     system = (
@@ -111,7 +111,7 @@ def llm_once(card: dict):
 
 
 def verify_claims(card: dict, verdict: dict):
-    """Fact-check klaim S/A (pola v1): 1 panggilan via chain, nilai kosong tetap kosong."""
+    """Fact-check S/A claims (v1 pattern): 1 call through the chain, empty values stay empty."""
     provider = flag_db("llm_provider", "provider-a")
     model = flag_db("llm_model") or "deepseek-v4-flash"
     system = (
@@ -127,7 +127,7 @@ def verify_claims(card: dict, verdict: dict):
                                 {"role": "user", "content": user}],
                                max_tokens=3000, timeout=TIMEOUT_LLM)
     if not txt:
-        return None  # fail-open: klaim tetap seperti verdict
+        return None  # fail-open: claims stay as the verdict had them
     s_, e_ = txt.find("{"), txt.rfind("}")
     return json.loads(txt[s_:e_ + 1]) if s_ != -1 else None
 
@@ -159,7 +159,7 @@ def main() -> int:
         if int(setting(db, "llm_breaker_fails", "0") or 0) >= 10:
             return 0
 
-        # migrasi additive: kolom llm_evaluated (idempoten)
+        # additive migration: llm_evaluated column (idempotent)
         cols = [c[1] for c in db.execute("PRAGMA table_info(opportunities)")]
         if "llm_evaluated" not in cols:
             db.execute("ALTER TABLE opportunities ADD COLUMN llm_evaluated TEXT")
@@ -181,7 +181,7 @@ def main() -> int:
             except Exception as e:
                 bump_breaker(db)
                 fails += 1
-                print(f"🚨 hat-eval: LLM gagal {name} — {type(e).__name__}")
+                print(f"🚨 hat-eval: LLM failed for {name} — {type(e).__name__}")
                 continue
             if not a and not b:
                 bump_breaker(db)
@@ -189,10 +189,10 @@ def main() -> int:
                 continue
 
             said_no = [v for v in (a, b) if v and v.get("opportunity") is False]
-            if not a and not b:  # tidak mungkin — di-guard atas
+            if not a and not b:  # can't happen — guarded above
                 continue
             if a and not a.get("opportunity") and b and not b.get("opportunity"):
-                reason = (said_no[0].get("reject_reason") or "bukan peluang") if said_no else ""
+                reason = (said_no[0].get("reject_reason") or "not an opportunity") if said_no else ""
                 note_reject(db, name, reason)
                 db.execute("UPDATE opportunities SET status='skip', outcome='llm-reject', "
                            "llm_evaluated='rejected' WHERE id=?", (cid,))
@@ -205,7 +205,7 @@ def main() -> int:
             if a and b:
                 va, vb = a.get("tier"), b.get("tier")
                 if va in TIER_RANK and vb in TIER_RANK and TIER_RANK[va] < TIER_RANK[vb]:
-                    v_tier = va  # konservatif: ambil lebih rendah
+                    v_tier = va  # conservative: take the lower tier
 
             if v_tier in ("S", "A"):
                 verified = verify_claims(card, verdict)
@@ -213,18 +213,18 @@ def main() -> int:
                     verdict = {**verdict, **{k: verified.get(k, "") for k in ("funding", "tokenomics", "x_followers")}}
                 db.execute("UPDATE opportunities SET tier=?, llm_evaluated='voted' WHERE id=?", (v_tier, cid))
                 db.commit()
-                notify(db, (f"<b>🔺 TIER NAIK (LLM) — {name}</b>\n"
+                notify(db, (f"<b>🔺 TIER UP (LLM) — {name}</b>\n"
                             f"B → <b>{v_tier}</b>\n"
-                            f"Alasan: {(verdict.get('reasons') or '')[:200]}\n"
+                            f"Reason: {(verdict.get('reasons') or '')[:200]}\n"
                             f"💰 {verdict.get('funding','—')} · 🪙 {verdict.get('tokenomics','—')} · 𝕏 {verdict.get('x_followers','—')}"))
                 print(f"[hat-eval] {name}: B → {v_tier}")
             else:
                 db.execute("UPDATE opportunities SET llm_evaluated='voted' WHERE id=?", (cid,))
                 db.commit()
-                print(f"[hat-eval] {name}: tetap B")
+                print(f"[hat-eval] {name}: stays B")
 
         if fails == 0:
-            # semua sukses — reset breaker
+            # all succeeded — reset the breaker
             if setting(db, "llm_breaker_fails", "0") != "0":
                 db.execute("UPDATE settings SET value='0' WHERE key='llm_breaker_fails'")
                 db.commit()

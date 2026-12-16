@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Uji negatif P1 audit ulang 16 Des (RANCANGAN-P1-20261216.md §1).
+"""Negative tests for the 16 Dec P1 re-audit (RANCANGAN-P1-20261216.md §1).
 
-Offline: tidak ada jaringan. Jalankan: <venv-agent>/bin/python agent/tests/test-p1-20261216.py
+Offline: no network. Run: <venv-agent>/bin/python agent/tests/test-p1-20261216.py
 """
 from __future__ import annotations
 
@@ -78,21 +78,21 @@ def t_latest_proof_strict() -> None:
     m = _load_exec()
     now = time.time()
     other = PROOFS / "someoneelse_quest_1.png"
-    other.write_bytes(b"\x89PNG\r\n\x1a\n")            # isi tidak dibaca oleh latest_proof
+    other.write_bytes(b"\x89PNG\r\n\x1a\n")            # content is not read by latest_proof
     assert m.latest_proof(now - 5, "executor1") is None, "PNG identity lain tidak boleh dipakai"
     mine = PROOFS / "executor1_quest_2.png"
     mine.write_bytes(b"\x89PNG\r\n\x1a\n")
     assert m.latest_proof(now - 5, "executor1") == mine.name
-    assert m.latest_proof(now - 5) in (other.name, mine.name)   # tanpa identity: boleh global
+    assert m.latest_proof(now - 5) in (other.name, mine.name)   # without identity: global is allowed
 
 
 def t_proof_qa_consent() -> None:
     m = _load_exec()
     ok, why = m.proof_qa(None)
-    assert ok is None and "vision eksternal off" in why, (ok, why)
+    assert ok is None and "external vision off" in why, (ok, why)
     os.environ["HAT_NO_VISION"] = "1"
     try:
-        assert m.proof_qa(None)[1].startswith("vision dimatikan")
+        assert m.proof_qa(None)[1].startswith("vision disabled")
     finally:
         os.environ.pop("HAT_NO_VISION", None)
 
@@ -105,14 +105,14 @@ def t_gitignore_secrets() -> None:
     assert r.returncode != 0, ".env.example harus tetap bisa di-commit"
 
 
-case("vault._path menolak traversal", t_vault_traversal)
-case("url_public menolak target internal", t_url_guard)
-case("latest_proof tanpa fallback identity lain", t_latest_proof_strict)
-case("proof_qa opt-in vision eksternal", t_proof_qa_consent)
-case("gitignore menutup rahasia", t_gitignore_secrets)
+case("vault._path rejects traversal", t_vault_traversal)
+case("url_public rejects internal targets", t_url_guard)
+case("latest_proof without other-identity fallback", t_latest_proof_strict)
+case("proof_qa opt-in external vision", t_proof_qa_consent)
+case("gitignore covers secrets", t_gitignore_secrets)
 
 total = 5
-print(f"\n{total - len(_fails)}/{total} PASS" + (f" — gagal: {', '.join(_fails)}" if _fails else ""))
+print(f"\n{total - len(_fails)}/{total} PASS" + (f" — failed: {', '.join(_fails)}" if _fails else ""))
 shutil.rmtree(HOME, ignore_errors=True)
 shutil.rmtree(PROOFS, ignore_errors=True)
 sys.exit(1 if _fails else 0)

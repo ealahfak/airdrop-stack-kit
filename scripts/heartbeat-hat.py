@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Heartbeat hermes-airdrop-tracker — alarm-first (K3).
-Sehat  -> exit 0, output kosong (cron silent, tidak dikirim).
-Anomali-> exit 1, baris ALARM dicetak -> cron deliver telegram.
---test -> paksa alarm uji (bukti jalur delivery).
+Healthy -> exit 0, empty output (cron silent, nothing delivered).
+Anomaly -> exit 1, ALARM lines printed -> cron delivers to telegram.
+--test  -> force a test alarm (proves the delivery path).
 """
 import os, subprocess, sqlite3, sys, shutil, urllib.request
 from datetime import datetime, timezone, timedelta
@@ -15,22 +15,22 @@ PROJECT = "."
 DB = os.environ.get("HAT_DB") or f"{PROJECT}/data/airdrop.db"
 UNIT = "hermes-airdrop-tracker"
 alarms = []
-pending_marks = []  # gate_notified:<id> yang perlu ditulis setelah alarm terkirim
+pending_marks = []  # gate_notified:<id> rows to write once the alarm has been delivered
 
 def now_utc(): return datetime.now(timezone.utc)
 
 def check_service():
     r = subprocess.run(["systemctl", "--user", "is-active", UNIT], capture_output=True, text=True)
     if r.stdout.strip() != "active":
-        alarms.append(f"🚨 service {UNIT} = {r.stdout.strip() or '??'} (harus active)")
+        alarms.append(f"🚨 service {UNIT} = {r.stdout.strip() or '??'} (must be active)")
 
 def check_health():
     try:
         code = urllib.request.urlopen("http://127.0.0.1:3112/api/health", timeout=10).status
         if code != 200:
-            alarms.append(f"🚨 /api/health = {code} (harus 200)")
+            alarms.append(f"🚨 /api/health = {code} (must be 200)")
     except Exception as e:
-        alarms.append(f"🚨 /api/health tak terjangkau: {type(e).__name__}")
+        alarms.append(f"🚨 /api/health unreachable: {type(e).__name__}")
 
 def check_db():
     try:
@@ -39,31 +39,31 @@ def check_db():
             alarms.append("🚨 DB integrity_check != ok")
         c.close()
     except Exception as e:
-        alarms.append(f"🚨 DB tak bisa dibaca: {type(e).__name__}")
+        alarms.append(f"🚨 DB unreadable: {type(e).__name__}")
 
 def check_jobs():
-    """Semua job hat-* (F0-B 30 Nov).
+    """Every hat-* job (F0-B 30 Nov).
 
-    Dulu fungsi ini cuma menjaga `poll` + `retensi` dengan ambang hardcode,
-    sementara 11 job lain bisa mati total tanpa satu baris alarm. Sekarang
-    memakai hat_common.job_health — SATU tabel ambang yang sama dengan digest.
+    This function used to guard only `poll` + `retensi` with hardcoded thresholds,
+    while the other 11 jobs could die outright without a single alarm line. Now it
+    uses hat_common.job_health — the SAME threshold table as the digest.
     """
     try:
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
         dead, never, fails = job_health(c, now_utc())
         c.close()
     except Exception as e:
-        alarms.append(f"🚨 job_health gagal dibaca: {type(e).__name__}")
+        alarms.append(f"🚨 job_health could not be read: {type(e).__name__}")
         return
     if dead:
-        alarms.append("🚨 job BASI: " + ", ".join(dead))
+        alarms.append("🚨 job STALE: " + ", ".join(dead))
     if never:
-        alarms.append("🚨 job belum pernah lapor: " + ", ".join(never))
+        alarms.append("🚨 job never reported: " + ", ".join(never))
     if fails:
-        alarms.append("🟠 job gagal terakhir: " + ", ".join(fails))
+        alarms.append("🟠 job failed last: " + ", ".join(fails))
 
 def check_botpoll():
-    """Gerbang approval lewat bot tracker — kalau poller mati, `approve` dari TG bisu."""
+    """Approval gate via the tracker bot — if the poller dies, `approve` from TG goes silent."""
     try:
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
         v = c.execute("SELECT value FROM settings WHERE key='job_ok:botpoll'").fetchone()
@@ -71,21 +71,21 @@ def check_botpoll():
     except Exception:
         return
     if v is None:
-        alarms.append("🟠 job botpoll BELUM PERNAH lapor (approve via TG belum terbukti)")
+        alarms.append("🟠 job botpoll NEVER reported (approve via TG unproven)")
         return
     try:
         age_m = (now_utc() - datetime.fromisoformat(str(v[0]).replace("Z", "+00:00"))).total_seconds() / 60
     except ValueError:
         return
     if age_m > 15:
-        alarms.append(f"🚨 botpoll beku {age_m:.0f} menit — perintah approve/stop dari Telegram TIDAK terbaca")
+        alarms.append(f"🚨 botpoll frozen {age_m:.0f} minutes — approve/stop commands from Telegram are NOT being read")
 
 def check_llm():
-    """Breaker LLM (F9b 1 Des). Semua lane LLM (eval/missions/research/updates/
-    enrich) berhenti mencoba setelah breaker >= 10 DAN tetap `return 0`, jadi
-    `job_ok` tetap ditandai sehat — heartbeat lama buta total terhadap lane LLM
-    yang mati. Sekarang provider tunggal (provider-b), jadi ini jalur paling
-    mungkin gagal. Dedup 6 jam supaya tidak spam tiap 15 menit.
+    """LLM breaker (F9b 1 Dec). Every LLM lane (eval/missions/research/updates/
+    enrich) stops trying once the breaker is >= 10 AND still `return 0`, so
+    `job_ok` keeps getting marked healthy — the old heartbeat was completely blind
+    to a dead LLM lane. There is a single provider now (provider-b), so this is the
+    most likely failure path. Deduped to 6 hours so it does not spam every 15 minutes.
     """
     try:
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
@@ -96,7 +96,7 @@ def check_llm():
     except Exception:
         return
     if en is None or str(en[0]) != "1":
-        return  # lane LLM dimatikan sengaja — bukan alarm
+        return  # the LLM lane is deliberately off — not an alarm
     try:
         n = int(str(row[0])) if row else 0
     except (TypeError, ValueError):
@@ -107,16 +107,16 @@ def check_llm():
         if sent:
             prev = parse_ts(sent[0])
             if prev is not None and (now_utc() - prev).total_seconds() / 3600 < 6:
-                return  # sudah diberitahukan <6 jam lalu
+                return  # already notified <6 hours ago
         alarms.append(
-            f"🚨 LLM BREAKER TRIP {n}/10 — semua lane LLM BERHENTI mencoba "
+            f"🚨 LLM BREAKER TRIP {n}/10 — every LLM lane STOPPED trying "
             f"(eval/missions/research/updates/enrich). Provider: "
             f"{_setting('llm_provider')}/{_setting('llm_model')}. "
-            f"Ganti model di Setelan atau reset breaker."
+            f"Swap the model in Settings or reset the breaker."
         )
         pending_marks.append("llm_alarm_sent")
     else:
-        alarms.append(f"🟠 LLM breaker {n}/10 — kegagalan beruntun, lane masih mencoba")
+        alarms.append(f"🟠 LLM breaker {n}/10 — consecutive failures, the lane is still trying")
 
 
 def _setting(key):
@@ -130,15 +130,15 @@ def _setting(key):
 
 
 def _literals(path, n=4, min_len=12):
-    """Ambil sidik ISI dari file sumber — untuk membuktikan build memuat kodenya.
+    """Take a CONTENT fingerprint from the source file — to prove the build contains its code.
 
-    Bukan mtime (bisa berubah karena checkout/touch tanpa isi berubah), bukan
-    nama identifier (di-minify), bukan komentar (dibuang bundler).
+    Not mtime (it changes on checkout/touch with identical contents), not an
+    identifier name (minified away), not a comment (stripped by the bundler).
 
-    Urutan WAJIB: bersihkan komentar → kumpulkan specifier import → ekstrak
-    literal → FILTER → baru sampling. Sampling sebelum filter pernah memilih
-    fragmen kode yang kemudian ditolak, sehingga perubahan di akhir file tidak
-    pernah terwakili dan mutan lolos.
+    MANDATORY order: strip comments → collect import specifiers → extract
+    literals → FILTER → only then sample. Sampling before filtering used to pick
+    code fragments that were later rejected, so changes at the end of a file were
+    never represented and mutants slipped through.
     """
     import re as _re
     try:
@@ -165,7 +165,7 @@ def _literals(path, n=4, min_len=12):
             continue
         if any(c in l for c in "(){};=<>|&"):
             continue
-        if bersih.count(l) > 1:      # muncul >1x → bisa datang dari tempat lain
+        if bersih.count(l) > 1:      # appears >1x → could come from somewhere else
             continue
         uniq.append(l)
 
@@ -176,7 +176,7 @@ def _literals(path, n=4, min_len=12):
 
 
 def _in_build(project, sidik):
-    """True kalau SEMUA sidik ditemukan di artefak build. None = tak dapat dinilai."""
+    """True when EVERY fingerprint is found in the build artifact. None = cannot be judged."""
     if not sidik:
         return None
     for lit in sidik:
@@ -190,16 +190,17 @@ def _in_build(project, sidik):
 
 
 def check_build(project=None):
-    """Build basi = service menjalankan kode LAMA tanpa satu pun alarm.
+    """Stale build = the service runs OLD code without a single alarm.
 
-    AUDIT 1 Des: versi mtime-saja menuduh build yang isinya SUDAH benar (3 file
-    dilaporkan basi padahal `git diff HEAD` kosong dan literal SQL-nya ada 4x di
-    .next/server). Mtime hanya MEMICU pemeriksaan; keputusan dari ISI.
+    AUDIT 1 Dec: the mtime-only version accused a build whose contents were ALREADY
+    correct (3 files reported stale while `git diff HEAD` was empty and their SQL
+    literal appeared 4x in .next/server). Mtime only TRIGGERS the check; the verdict
+    comes from CONTENT.
     """
     project = Path(project or PROJECT)
     build = project / ".next/BUILD_ID"
     if not build.exists():
-        alarms.append("🚨 .next/BUILD_ID tidak ada — service tak punya build")
+        alarms.append("🚨 .next/BUILD_ID missing — the service has no build")
         return
     b_ts = build.stat().st_mtime
     basi, tak_pasti = [], []
@@ -210,11 +211,11 @@ def check_build(project=None):
             p for p in root.rglob("*") if p.suffix in (".ts", ".tsx", ".js", ".mjs", ".json", ".css")]
         for f in files:
             try:
-                # Jendela 30 dtk (dulu 120): cukup menutup balapan build, tapi
-                # edit yang jatuh <2 menit setelah build TIDAK lagi lolos diam.
-                # Gate F0-I menyetel mtime probe = BUILD_ID + 31 supaya uji
-                # negatifnya deterministik (dulu flaky: run <120 dtk setelah
-                # build selalu "SENYAP" → gate merah palsu tiap habis deploy).
+                # 30 s window (was 120): enough to absorb the build race, but an
+                # edit landing <2 minutes after the build no longer slips by silently.
+                # Gate F0-I sets the probe mtime to BUILD_ID + 31 so its negative test
+                # is deterministic (used to be flaky: a run <120 s after
+                # the build was always "SILENT" → false red gate after every deploy).
                 if f.stat().st_mtime - b_ts <= 30:
                     continue
             except OSError:
@@ -226,8 +227,8 @@ def check_build(project=None):
                 tak_pasti.append(str(f.relative_to(project)))
     if basi:
         alarms.append(
-            f"🚨 build BASI: isi {', '.join(basi[:3])} TIDAK ada di artefak build "
-            f"— service menjalankan kode lama (jalankan: npx next build && "
+            f"🚨 STALE build: the content of {', '.join(basi[:3])} is NOT in the build artifact "
+            f"— the service is running old code (run: npx next build && "
             f"systemctl --user restart {UNIT})")
 
 
@@ -235,10 +236,10 @@ def check_disk():
     du = shutil.disk_usage("/")
     pct = round(du.used / du.total * 100, 1)
     if pct > 85:
-        alarms.append(f"🚨 disk root {pct}% terpakai")
+        alarms.append(f"🚨 root disk {pct}% used")
 
 def check_exec():
-    """P1-2: lane executor juga harus dilihat — dulu heartbeat cuma tahu service+DB."""
+    """P1-2: the executor lane must be watched too — heartbeat used to know only service+DB."""
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     get = lambda k: (c.execute("SELECT value FROM settings WHERE key=?", (k,)).fetchone() or [None])[0]
     enabled = get("exec_enabled")
@@ -247,39 +248,39 @@ def check_exec():
     last = c.execute("SELECT at FROM exec_events ORDER BY id DESC LIMIT 1").fetchone()
     c.close()
     if enabled == "1":
-        # Antrean kosong = hat-exec keluar senyap di gate 6 (nol event) — itu SEHAT,
-        # bukan beku. Alarm beku hanya sah kalau ada kartu acc yang menunggu.
+        # Empty queue = hat-exec exits silently at gate 6 (zero events) — that is HEALTHY,
+        # not frozen. A freeze alarm is only valid when acc cards are waiting.
         c2 = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
         acc = c2.execute("SELECT COUNT(*) FROM opportunities WHERE status='acc'").fetchone()[0]
         c2.close()
         if acc == 0:
-            pass  # nol kerja menunggu — diam adalah jawaban benar
+            pass  # no pending work — silence is the correct answer
         elif last is None:
-            alarms.append(f"🚨 exec_enabled=1, {acc} kartu acc, tapi exec_events KOSONG (lane tak pernah jalan)")
+            alarms.append(f"🚨 exec_enabled=1, {acc} acc cards, but exec_events is EMPTY (the lane never ran)")
         else:
             age_m = (now_utc() - datetime.fromisoformat(last[0].replace("Z", "+00:00"))).total_seconds() / 60
             if age_m > 90:
-                alarms.append(f"🚨 executor beku {age_m:.0f} menit (cron 15m, harus <90m)")
+                alarms.append(f"🚨 executor frozen {age_m:.0f} minutes (cron 15m, must be <90m)")
     try:
         if streak and int(streak) >= 3:
-            alarms.append(f"🟠 exec_fail_streak={streak} (3+ gagal beruntun)")
+            alarms.append(f"🟠 exec_fail_streak={streak} (3+ consecutive failures)")
     except ValueError:
-        alarms.append(f"🟠 exec_fail_streak bukan angka: {streak!r}")
+        alarms.append(f"🟠 exec_fail_streak is not a number: {streak!r}")
     if lock:
         try:
             lk = float(lock)
             left = lk - now_utc().timestamp()
             if left > 3600:
-                alarms.append(f"🟠 exec_lock nyangkut {left/60:.0f} menit ke depan — executor terkunci")
+                alarms.append(f"🟠 exec_lock stuck {left/60:.0f} minutes into the future — the executor is locked")
         except ValueError:
             pass
     try:
         c = sqlite3.connect("file:./data/aa-home/data/state.sqlite3?mode=ro", uri=True)
         rows = c.execute("SELECT id, kind, summary, created_at FROM gates WHERE status='pending' ORDER BY id").fetchall()
         c.close()
-        # F0-C (30 Nov): dedup. Dulu gate yang sama dicetak tiap 15 menit —
-        # 50 file output/hari dengan isi identik, alarm sungguhan tenggelam.
-        # Sekarang: sekali per gate, lalu eskalasi ulang tiap 24 jam.
+        # F0-C (30 Nov): dedup. The same gate used to be printed every 15 minutes —
+        # 50 output files/day with identical content, real alarms drowned out.
+        # Now: once per gate, then re-escalate every 24 hours.
         seen = {}
         try:
             m = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
@@ -289,11 +290,11 @@ def check_exec():
         except Exception:
             pass
         for gid, kind, summary, created in rows:
-            # F0-C2 (30 Nov): pakai parse_ts, bukan fromisoformat mentah.
-            # `gates.created_at` bisa ditulis tanpa zona (SQLite datetime('now'));
-            # fromisoformat menghasilkan datetime NAIVE → `now_utc() - naive`
-            # raise TypeError, bukan ValueError, sehingga handler lama meloloskannya
-            # ke `except Exception: pass` di level fungsi = SEMUA gate senyap.
+            # F0-C2 (30 Nov): use parse_ts, not raw fromisoformat.
+            # `gates.created_at` can be written without a zone (SQLite datetime('now'));
+            # fromisoformat returns a NAIVE datetime → `now_utc() - naive`
+            # raises TypeError, not ValueError, so the old handler let it through
+            # to the function-level `except Exception: pass` = EVERY gate silent.
             ts = parse_ts(created)
             if ts is None:
                 continue
@@ -304,15 +305,15 @@ def check_exec():
             if last:
                 prev = parse_ts(last)
                 if prev is not None and (now_utc() - prev).total_seconds() / 3600 < 24:
-                    continue  # sudah diberitahukan <24 jam lalu
-            alarms.append(f"🔐 gate #{gid} pending {age/60:.0f}j: {kind} — {(summary or '')[:80]}")
+                    continue  # already notified <24 hours ago
+            alarms.append(f"🔐 gate #{gid} pending {age/60:.0f}h: {kind} — {(summary or '')[:80]}")
             pending_marks.append(f"gate_notified:{gid}")
     except Exception:
-        pass  # DB agent absen = bukan urusan heartbeat
+        pass  # agent DB absent = not heartbeat's business
 
 
 def _mark_gates_sent():
-    """Catat gate yang sudah diberitahukan (dedup 24 jam)."""
+    """Record which gates have been notified (24 hour dedup)."""
     if not pending_marks:
         return
     try:
@@ -325,30 +326,30 @@ def _mark_gates_sent():
         c.commit()
         c.close()
     except Exception as e:
-        print(f"(gate_notified gagal ditulis: {type(e).__name__})")
+        print(f"(gate_notified write failed: {type(e).__name__})")
 
 
 if "--test" in sys.argv:
-    alarms.append("🔔 ALARM UJI — jalur heartbeat→Telegram TERBUKTI. Abaikan.")
+    alarms.append("🔔 TEST ALARM — the heartbeat→Telegram path is PROVEN. Ignore.")
 else:
     for f in (check_service, check_health, check_db, check_jobs, check_exec, check_botpoll, check_llm, check_disk, check_build):
         f()
 
 if "--no-send" in sys.argv:
-    # Mode uji: JANGAN PERNAH kirim, JANGAN tulis apa pun. Penjaga ini dulu
-    # `if alarms and ...` — run uji yang kebetulan SEHAT jatuh ke jalur produksi
-    # dan benar-benar mengirim ke grup operator (terbukti 1 Des: mutan gate F
-    # mengirim alarm uji ke grup Universe). Penjaga mode uji tidak boleh
-    # bergantung pada hasil pemeriksaan.
+    # Test mode: NEVER send, NEVER write anything. This guard used to be
+    # `if alarms and ...` — a test run that happened to be HEALTHY fell through to the
+    # production path and really did send to the operator group (proven 1 Dec: a gate F
+    # mutant sent the test alarm to the Universe group). The test-mode guard must not
+    # depend on the check results.
     if alarms:
         print("\n".join(alarms) + f"\n— heartbeat {now_utc().strftime('%Y-%m-%d %H:%MZ')}")
         sys.exit(1)
     sys.exit(0)
 
 if alarms:
-    # Ops A — kirim via bot tracker ke grup Universe thread 9 (fallback: stdout cron).
-    # F0-C: kalau pengiriman bot BERHASIL, stdout dibuat KOSONG. Dulu alarm dicetak
-    # lalu exit 0, jadi cron ikut mengirim teks yang sama → tiap alarm masuk 2x.
+    # Ops A — send via the tracker bot to the Universe group thread 9 (fallback: cron stdout).
+    # F0-C: when the bot send SUCCEEDS, stdout is left EMPTY. Alarms used to be printed
+    # and then exit 0, so cron delivered the same text too → every alarm arrived 2x.
     body = "\n".join(alarms) + f"\n— heartbeat {now_utc().strftime('%Y-%m-%d %H:%MZ')}"
     try:
         env = {}
@@ -365,16 +366,16 @@ if alarms:
             headers={"Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=15)
         _mark_gates_sent()
-        from hat_common import mark; mark("heartbeat", True, f"{len(alarms)} alarm terkirim")
-        sys.exit(0)  # terkirim via bot tracker — stdout kosong, Hermes sunyi
+        from hat_common import mark; mark("heartbeat", True, f"{len(alarms)} alarms delivered")
+        sys.exit(0)  # delivered via the tracker bot — empty stdout, Hermes stays silent
     except Exception as e:
         print(body)
-        print(f"(fallback: kirim grup gagal — {type(e).__name__})")
+        print(f"(fallback: group send failed — {type(e).__name__})")
     sys.exit(1)
 
-# sehat: sunyi, tapi tetap lapor sehat supaya digest tahu heartbeat hidup.
+# healthy: silent, but still report healthy so the digest knows heartbeat is alive.
 try:
-    from hat_common import mark as _mark; _mark("heartbeat", True, "sehat")
+    from hat_common import mark as _mark; _mark("heartbeat", True, "healthy")
 except Exception:
     pass
 sys.exit(0)

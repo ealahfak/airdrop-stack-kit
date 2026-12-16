@@ -50,11 +50,11 @@ for _d in (HOME, VAULT_DIR, SESSION_DIR, PROFILE_DIR, DATA_DIR):
 def load_env(path: Path | None = None) -> None:
     """Parse KEY=VALUE lines into os.environ.
 
-    Aturan clobber: env nyata menang, KECUALI nilainya kosong. Env kosong hampir selalu
-    artefak shell (`VAR= cmd`) atau pewarisan proses, bukan niat operator — dan kalau
-    dibiarkan, `setdefault` membuat nilai dari .env tidak pernah masuk. Dampak nyatanya:
-    TG_OWNER_USER_ID kosong -> kode approval gate tidak pernah terkirim, gate menggantung
-    sampai TTL habis tanpa ada yang bisa menyetujuinya.
+    Clobber rule: a real env var wins, EXCEPT when its value is empty. An empty env var is
+    almost always a shell artifact (`VAR= cmd`) or process inheritance, not operator intent —
+    and left alone, `setdefault` means the .env value never lands. The real-world impact:
+    TG_OWNER_USER_ID empty -> the gate approval code was never delivered, so the gate hung
+    until its TTL ran out with nobody able to approve it.
     """
     f = Path(path or ENV_FILE)
     if not f.exists():
@@ -66,7 +66,7 @@ def load_env(path: Path | None = None) -> None:
         k, v = line.split("=", 1)
         k, v = k.strip(), v.strip().strip('"').strip("'")
         if not v:
-            continue  # jangan pernah menimpa env nyata dengan string kosong dari file
+            continue  # never overwrite a real env var with an empty string from the file
         current = os.environ.get(k)
         if current is None or current.strip() == "":
             os.environ[k] = v

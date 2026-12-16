@@ -13,9 +13,9 @@ import time
 from . import config, db
 from .jsonio import Denied
 
-# Active hours = jam LOKAL operator (WIB, UTC+7) — bukan jam host (Etc/UTC).
-# Smoketest 7 Des: host UTC 02:08 dinilai "outside active hours" walau WIB
-# 09:08 (seharusnya aktif) karena datetime.now() = UTC. Pakai TZ Asia/Jakarta.
+# Active hours = the OPERATOR's local clock (WIB, UTC+7) — not the host clock (Etc/UTC).
+# Smoketest 7 Dec: host UTC 02:08 was judged "outside active hours" even though WIB was
+# 09:08 (should be active) because datetime.now() = UTC. Use TZ Asia/Jakarta.
 WIB = dt.timezone(dt.timedelta(hours=7))
 
 def _now_wib():

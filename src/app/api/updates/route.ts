@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// GET /api/updates — data segment 🔄 Update di Peluang:
-// update per project garapan (projects.status='active') dari settings update:<pid>.
+// GET /api/updates — data for the 🔄 Update segment in Opportunities:
+// per-job-project updates (projects.status='active') from the update:<pid> setting.
 type UpdateItem = Record<string, unknown>;
 export async function GET() {
   const projects = db.prepare("SELECT id, name, status, opp_id FROM projects WHERE status='active' ORDER BY id").all() as Array<{ id: number; name: string; opp_id?: number | null }>;

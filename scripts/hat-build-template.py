@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Builder template v2 — lihat halaman seperti manusia (probe), tulis YAML, buktikan.
+"""Template builder v2 — look at the page like a human (probe), write YAML, prove it.
 
-Dipakai `/api/exec/validate` action=build. Perbedaan dengan v1 (HTTP GET + 1 completion):
-  F1  probe   : `aa quest probe <url>` (browser nyata: render JS, deteksi CF, snapshot
-                field, innerText, screenshot) → fallback HTTP GET kalau probe gagal.
-  F1  konteks : field + status CF + teks halaman (DATA, bukan instruksi) + daftar chain
-                dari policy RUNTIME (~/.airdrop-agent/policy.yaml), bukan hardcode.
-  F2  pass #2 : error `aa quest validate` dikirim balik ke LLM bersama konteks yang sama.
+Used by `/api/exec/validate` action=build. Differences from v1 (HTTP GET + 1 completion):
+  F1  probe   : `aa quest probe <url>` (real browser: JS render, CF detection, field
+                snapshot, innerText, screenshot) → HTTP GET fallback when probe fails.
+  F1  context : fields + CF status + page text (DATA, not instructions) + chain list
+                from the RUNTIME policy (~/.airdrop-agent/policy.yaml), not hardcoded.
+  F2  pass #2 : `aa quest validate` errors are sent back to the LLM with the same context.
 
-Kontrak (tidak boleh dilanggar):
-  - selalu melepas settings.validate_busy (sukses, gagal, exception)
-  - TIDAK pernah menulis opportunities.status maupun validate:<id> (verdict = validator)
-  - maks 2 percobaan tulis; tiap percobaan wajib lolos `aa quest import` + `validate`
-  - tidak menimpa template yang sudah ada (host sama ATAU id sama) → berhenti
-  - nol aksi on-chain, nol klik, nol sign
+Contract (must not be broken):
+  - always release settings.validate_busy (success, failure, exception)
+  - NEVER writes opportunities.status or validate:<id> (verdict = the validator)
+  - at most 2 write attempts; each attempt must pass `aa quest import` + `validate`
+  - never overwrite an existing template (same host OR same id) → stop
+  - zero on-chain actions, zero clicks, zero signing
 
-Env uji: HAT_BUILDER_DRAFTS (JSON array draft untuk mock LLM), HAT_VALIDATE_BIN (stub
-validator), HAT_AA_BIN (stub aa), HAT_QUEST_DIR/HAT_REPO_DIR/HAT_DB.
+Test env: HAT_BUILDER_DRAFTS (JSON array of drafts for the mock LLM), HAT_VALIDATE_BIN (validator
+stub), HAT_AA_BIN (aa stub), HAT_QUEST_DIR/HAT_REPO_DIR/HAT_DB.
 """
 from __future__ import annotations
 
@@ -48,8 +48,8 @@ TAG_WORDS = ("waitlist", "whitelist", "testnet", "mint", "defi", "trade", "claim
 
 
 def lesson_block(host: str, quest_type: str, name: str) -> str:
-    """Pelajaran AA lokal untuk prompt builder (baca file, nol LLM). Kosong = prompt
-    lama persis. Budget builder 420 s — retrieval wajib <10 ms, jangan pakai model."""
+    """Local AA lessons for the builder prompt (file read, zero LLM). Empty = exactly the
+    old prompt. Builder budget is 420 s — retrieval must stay <10 ms, don't use a model."""
     if os.environ.get("HAT_LESSON", "1") == "0" or not LESSON_SCRIPT.exists():
         return ""
     tags = [(quest_type or "").strip()] + [w for w in TAG_WORDS if w in (name or "").lower()]
@@ -63,11 +63,11 @@ def lesson_block(host: str, quest_type: str, name: str) -> str:
 VALIDATE = ROOT / "scripts" / "hat-validate.py"
 AA_BIN = Path(os.environ.get("HAT_AA_BIN", str(Path("aa"))))
 LOG_DIR = ROOT / "data" / "logs"
-PROBE_TIMEOUT = 120      # keras; probe normal 24–70 s
+PROBE_TIMEOUT = 120      # hard; a normal probe is 24–70 s
 LLM_TIMEOUT = 180
 TOTAL_BUDGET = 420
 PROBE_KEEP_DAYS = 7
-_T0 = [time.time()]   # jam mulai build; dipakai klamp timeout supaya tidak overshoot budget
+_T0 = [time.time()]   # build start clock; used to clamp timeouts so the budget isn't overshot
 
 
 def _remaining() -> float:
@@ -97,9 +97,9 @@ def verdict(conn, cid: int, verdict_name: str, checks: dict, template=None):
 
 # ---------- probe (F1) ----------
 def probe(url: str, identity: str) -> tuple[dict | None, str]:
-    """Jalankan `aa quest probe` dengan timeout keras + kill process group."""
+    """Run `aa quest probe` with a hard timeout + kill the process group."""
     if not AA_BIN.exists():
-        return None, "aa tidak ada"
+        return None, "aa not found"
     p = subprocess.Popen([str(AA_BIN), "quest", "probe", url, "--identity", identity],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          start_new_session=True)
@@ -117,7 +117,7 @@ def probe(url: str, identity: str) -> tuple[dict | None, str]:
     try:
         env = json.loads(out)
     except ValueError:
-        return None, "output probe bukan JSON"
+        return None, "probe output is not JSON"
     if not env.get("ok"):
         return None, str(env.get("error") or "probe ok=false")[:300]
     return env.get("data") or {}, ""
@@ -145,12 +145,12 @@ def copy_shot(shot: str, cid: int) -> str:
         shutil.copy2(shot, dst)
         return str(dst)
     except Exception as e:  # noqa: BLE001
-        log(f"salin screenshot gagal: {e}")
+        log(f"screenshot copy failed: {e}")
         return ""
 
 
 def prune_probes(cid: int):
-    """Satu baris: buang folder probe lebih tua dari PROBE_KEEP_DAYS."""
+    """One-liner: drop probe folders older than PROBE_KEEP_DAYS."""
     try:
         cutoff = time.time() - PROBE_KEEP_DAYS * 86400
         for d in LOG_DIR.glob("probe-*"):
@@ -160,15 +160,15 @@ def prune_probes(cid: int):
         pass
 
 
-# ---------- konteks prompt ----------
+# ---------- prompt context ----------
 def policy_testnet_chains() -> list[str]:
-    """Chain yang boleh dipakai = testnet dari policy RUNTIME (bukan repo, jangan hardcode)."""
+    """Allowed chains = testnets from the RUNTIME policy (not the repo, never hardcode)."""
     try:
         import yaml  # noqa: PLC0415
         cfg = yaml.safe_load(POLICY.read_text()) or {}
         return [k for k, v in (cfg.get("chains") or {}).items() if (v or {}).get("testnet")]
     except Exception as e:  # noqa: BLE001
-        log(f"policy chain tidak terbaca ({type(e).__name__}: {str(e)[:80]}) — LLM tidak diberi daftar chain")
+        log(f"policy chains unreadable ({type(e).__name__}: {str(e)[:80]}) — LLM gets no chain list")
         return []
 
 
@@ -196,7 +196,7 @@ BOT_PAGE_MARKERS = ("turnstile", "cf-challenge", "verification is taking longer"
 
 
 def bot_verify_page(hay: str) -> bool:
-    """Halaman memakai verifikasi bot client-side? → template wajib engine camoufox."""
+    """Does the page use client-side bot verification? → template must use the camoufox engine."""
     low = (hay or "").lower()
     return any(m in low for m in BOT_PAGE_MARKERS)
 
@@ -206,10 +206,10 @@ def has_engine_key(body: str) -> bool:
 
 
 def _aa_schema_errors(doc: dict) -> list:
-    """Validasi skema lewat aa.quest.dsl (sumber kebenaran kunci & verb).
+    """Validate the schema via aa.quest.dsl (the source of truth for keys & verbs).
 
-    Fallback: kalau import gagal (venv aneh), minimal tolak verb yang salah
-    tempat — lebih baik daripada menulis YAML yang pasti ditolak import.
+    Fallback: if the import fails (odd venv), at least reject misplaced verbs —
+    better than writing YAML that import will certainly reject.
     """
     try:
         sys.path.insert(0, AA_PKG)
@@ -339,8 +339,8 @@ def clean_yaml(raw: str) -> str:
     if idx > 0:
         body = body[idx:]
     body = body.strip() + "\n"
-    # LLM kadang menempel footer/emoji di luar YAML (kartu 344: "🛡 War)").
-    # Buang baris dari belakang sampai parser menerima — nol tebak teks.
+    # The LLM sometimes pastes a footer/emoji outside the YAML (card 344: "🛡 War)").
+    # Drop lines from the end until the parser accepts — zero text guessing.
     if not _parse_ok(body):
         lines = body.rstrip().splitlines()
         for cut in range(len(lines) - 1, 0, -1):
@@ -351,10 +351,10 @@ def clean_yaml(raw: str) -> str:
 
 
 def image_data_url(path: str) -> str:
-    """Screenshot → data URL terkompresi (JPEG ≤1024px). Tanpa PIL: PNG mentah.
+    """Screenshot → compressed data URL (JPEG ≤1024px). Without PIL: raw PNG.
 
-    Gambar 495 KB mentah = ~660 KB base64; banyak gateway menolak payload besar.
-    JPEG 1024px ~60-120 KB, cukup untuk membaca tata letak & tombol.
+    A raw 495 KB image = ~660 KB base64; many gateways reject large payloads.
+    1024px JPEG is ~60-120 KB, enough to read layout & buttons.
     """
     try:
         from PIL import Image  # noqa: PLC0415
@@ -371,14 +371,14 @@ def image_data_url(path: str) -> str:
 
 def llm(system: str, user: str, max_tokens: int = 2500, image_path: str = "") -> str:
     fixture = os.environ.get("HAT_BUILDER_DRAFTS")
-    if fixture:  # seam uji: draft deterministik, tanpa jaringan
-        if os.environ.get("HAT_BUILDER_PROMPT_LOG"):  # seam uji: rekam prompt yang dikirim
+    if fixture:  # test seam: deterministic drafts, no network
+        if os.environ.get("HAT_BUILDER_PROMPT_LOG"):  # test seam: record the prompt that was sent
             with open(os.environ["HAT_BUILDER_PROMPT_LOG"], "a", encoding="utf-8") as f:
                 f.write(user + "\n\0\n")
         drafts = json.loads(Path(fixture).read_text())
         n = int(os.environ.get("HAT_BUILDER_DRAFT_IDX", "0"))
         if n >= len(drafts):
-            raise RuntimeError("fixture draft habis")
+            raise RuntimeError("fixture drafts exhausted")
         os.environ["HAT_BUILDER_DRAFT_IDX"] = str(n + 1)
         return drafts[n]
     sys.path.insert(0, str(CHAIN.parent))
@@ -392,9 +392,9 @@ def llm(system: str, user: str, max_tokens: int = 2500, image_path: str = "") ->
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     t0 = time.time()
     errs: list = []
-    # Vision (7 Des): screenshot probe dilampirkan supaya LLM melihat halaman
-    # (bukan cuma teks). Model vision terpisah; kalau gagal → teks saja, jangan
-    # menggagalkan build. Setting: vision_provider/vision_model/vision_enabled.
+    # Vision (7 Dec): the probe screenshot is attached so the LLM sees the page
+    # (not just text). Separate vision model; on failure → text only, never
+    # fail the build. Settings: vision_provider/vision_model/vision_enabled.
     if image_path and (conn_vision := sqlite3.connect(DB)):
         try:
             vs = dict(conn_vision.execute(
@@ -412,8 +412,8 @@ def llm(system: str, user: str, max_tokens: int = 2500, image_path: str = "") ->
                     ]}]
             verrs: list = []
             try:
-                # Timeout vision lebih pendek: model VL bisa menggantung 180s;
-                # 90s cukup untuk gagal cepat lalu fallback teks.
+                # Shorter vision timeout: a VL model can hang for 180s;
+                # 90s is enough to fail fast and fall back to text.
                 vleft = max(20, min(90, int(_remaining() - 10)))
                 vtext, vused = mod.call_llm_chain(vprov, vmodel, vmsg, max_tokens=max_tokens,
                                                   timeout=vleft, errors=verrs)
@@ -423,19 +423,19 @@ def llm(system: str, user: str, max_tokens: int = 2500, image_path: str = "") ->
             log(f"vision: {vused or 'NONE'} ({vmodel}) {(time.time()-t0)*1000:.0f}ms errs={verrs[:2]}")
             if vtext:
                 return vtext
-            log("vision gagal → fallback teks saja")
+            log("vision failed → text-only fallback")
     left = _remaining()
     if left < 20:
-        raise RuntimeError(f"budget habis ({int(left)}s sisa) — berhenti sebelum LLM")
+        raise RuntimeError(f"budget exhausted ({int(left)}s left) — stopping before the LLM call")
     text, used = mod.call_llm_chain(prov, model, msgs, max_tokens=max_tokens,
                                     timeout=int(min(LLM_TIMEOUT, left - 10)), errors=errs)
     log(f"llm: {used or 'NONE'} ({model}) {(time.time()-t0)*1000:.0f}ms errs={errs[:3]}")
     if not text:
-        raise RuntimeError(f"semua provider gagal: {errs[:4]}")
+        raise RuntimeError(f"all providers failed: {errs[:4]}")
     return text
 
 
-# ---------- template lama (A-03: jangan implementasi ulang pencocokan) ----------
+# ---------- existing templates (A-03: don't reimplement the matching) ----------
 def hv_module():
     spec = importlib.util.spec_from_file_location("hv", VALIDATE)
     mod = importlib.util.module_from_spec(spec)
@@ -450,7 +450,7 @@ def aa_import(path: Path) -> tuple[bool, str]:
 
 
 def aa_remove(qid: str) -> None:
-    """Bersihkan cache aa untuk draft yang gagal (folder sudah dihapus)."""
+    """Clear the aa cache for a failed draft (the folder is already deleted)."""
     try:
         subprocess.run([str(AA_BIN), "quest", "remove", qid], capture_output=True,
                        text=True, timeout=60)
@@ -468,11 +468,11 @@ def aa_validate(qid: str) -> tuple[bool, str]:
 
 
 def backup_remove(tpl_id: str, live_path: Path) -> list:
-    """Pindahkan template lama ke `.bak-<stamp>` (repo + runtime) + buang cache aa.
+    """Move the old template to `.bak-<stamp>` (repo + runtime) + drop the aa cache.
 
-    Mengembalikan daftar (backup_path, original_path) supaya bisa DIPULIHKAN kalau
-    build baru gagal — pelajaran 7 Des: Mulle sempat kehilangan template saat dua
-    percobaan LLM gagal. Kartu tidak boleh kosong gara-gara rewrite.
+    Returns a list of (backup_path, original_path) so it can be RESTORED when the
+    new build fails — 7 Dec lesson: Mulle once lost its template when two
+    LLM attempts failed. A card must not end up empty because of a rewrite.
     """
     stamp = time.strftime("%Y%m%d-%H%M%S")
     moves = []
@@ -483,28 +483,28 @@ def backup_remove(tpl_id: str, live_path: Path) -> list:
                 p.rename(dst)
                 moves.append((dst, p))
         except OSError as e:  # noqa: BLE001
-            log(f"backup {p} gagal: {e}")
+            log(f"backup of {p} failed: {e}")
     aa_remove(tpl_id)
     return moves
 
 
 def restore_moves(moves: list) -> None:
-    """Kembalikan template lama dari backup (dipakai saat rewrite gagal)."""
+    """Restore the old template from backup (used when a rewrite fails)."""
     for dst, orig in moves:
         try:
             if dst.exists() and not orig.exists():
                 dst.rename(orig)
         except OSError as e:  # noqa: BLE001
-            log(f"restore {orig} gagal: {e}")
+            log(f"restore of {orig} failed: {e}")
     if moves:
         ok, why = aa_import(Path(moves[0][1]))
-        log(f"restore template lama: import={'ok' if ok else 'GAGAL'} {why[:120]}")
+        log(f"restored old template: import={'ok' if ok else 'FAILED'} {why[:120]}")
 
 
 def main() -> int:
     args = sys.argv[1:]
     if "--id" not in args:
-        print("pakai: hat-build-template.py --id <card>", file=sys.stderr)
+        print("usage: hat-build-template.py --id <card>", file=sys.stderr)
         return 2
     cid = int(args[args.index("--id") + 1])
     want_rewrite = "--rewrite" in args
@@ -513,10 +513,10 @@ def main() -> int:
 
     conn = sqlite3.connect(DB)
     conn.row_factory = sqlite3.Row
-    moves: list = []   # (backup, asli) untuk rewrite; dipulihkan kalau build gagal
+    moves: list = []   # (backup, original) for a rewrite; restored when the build fails
 
-    # SIGTERM (mis. `timeout 560`) dulu membunuh proses SEBELUM restore jalan →
-    # template lama hilang (LoopLabs 8 Des). Sekarang sinyal memulihkan dulu.
+    # SIGTERM (e.g. `timeout 560`) used to kill the process BEFORE the restore ran →
+    # the old template was lost (LoopLabs 8 Dec). Now the signal restores first.
     def _bail(_sig, _frm):
         try:
             if moves:
@@ -533,15 +533,15 @@ def main() -> int:
         row = conn.execute("SELECT id,name,links_json,quest_type FROM opportunities WHERE id=?",
                            (cid,)).fetchone()
         if not row:
-            log(f"kartu {cid} tidak ada")
+            log(f"card {cid} does not exist")
             return 1
         links = [u for u in json.loads(row["links_json"] or "[]") if isinstance(u, str)]
         url = links[0] if links else ""
         if not url.startswith(("http://", "https://")):
-            verdict(conn, cid, "blocked", {"fetch": {"ok": False, "why": "kartu tanpa link http"}})
-            log("kartu tanpa link — blocked")
+            verdict(conn, cid, "blocked", {"fetch": {"ok": False, "why": "card has no http link"}})
+            log("card has no link — blocked")
             return 1
-        log(f"build kartu {cid} ({row['name']}) url={url}")
+        log(f"building card {cid} ({row['name']}) url={url}")
 
         identity = (conn.execute("SELECT value FROM settings WHERE key='exec_identity'").fetchone()
                     or ["executor1"])[0] or "executor1"
@@ -549,7 +549,7 @@ def main() -> int:
         REPO_QUEST_DIR.mkdir(parents=True, exist_ok=True)
         prune_probes(cid)
 
-        # -------- template sudah ada? (host+env sama, atau id bentrok) -> berhenti
+        # -------- template already exists? (same host+env, or id collision) -> stop
         hv = hv_module()
         existing = hv.match_template(links, hv.load_templates())
         runtime_fail = ""
@@ -564,21 +564,21 @@ def main() -> int:
                     runtime_fail = str(fb[0])[:600]
             if not (want_rewrite or runtime_fail):
                 verdict(conn, cid, "blocked", {"template": {
-                    "ok": False, "why": f"template sudah ada: {existing['id']} ({existing['env']})"}})
-                log(f"template_exists: {existing['id']} — tidak menimpa")
+                    "ok": False, "why": f"template already exists: {existing['id']} ({existing['env']})"}})
+                log(f"template_exists: {existing['id']} — not overwriting")
                 return 1
             moves = backup_remove(existing["id"], Path(existing["path"]))
-            log(f"rewrite {existing['id']} — backup + hapus 3 lapis"
-                + (" (feedback runtime ada)" if runtime_fail else ""))
+            log(f"rewrite {existing['id']} — backup + remove all 3 layers"
+                + (" (runtime feedback present)" if runtime_fail else ""))
 
-        # -------- mainnet: JANGAN diblokir di builder (7 Des, perbaikan)
-        # Dulu quest_type {nft,testnet,defi,trade} diblokir sebelum probe → false
-        # positive nyata: kartu #207 Mulle (points + claim signature, BUKAN TX saldo)
-        # ikut diblokir. Gate mainnet yang benar = validator (`check_chain` +
-        # `check_mainnet`): template yang benar-benar tx/deploy/faucet/chain mainnet
-        # yang ditolak, bukan kartu form/points yang kebetulan ber-quest_type testnet.
+        # -------- mainnet: do NOT block in the builder (7 Dec, fix)
+        # quest_type {nft,testnet,defi,trade} used to be blocked before the probe → a real
+        # false positive: card #207 Mulle (points + claim signature, NOT a balance TX)
+        # got blocked too. The correct mainnet gate = the validator (`check_chain` +
+        # `check_mainnet`): templates that really do tx/deploy/faucet/mainnet chain
+        # are rejected, not form/points cards that happen to carry quest_type testnet.
         if hv.env_of(hv.host_of(url)) == "mainnet":
-            log("mainnet — lanjut probe; gate tx saldo ada di validator (chain/mainnet)")
+            log("mainnet — continuing the probe; the balance-tx gate lives in the validator (chain/mainnet)")
 
         # -------- F1: probe (fallback HTTP GET)
         data, why = probe(url, identity)
@@ -588,24 +588,24 @@ def main() -> int:
             shot = copy_shot(str(data.get("screenshot") or ""), cid)
             ctx = context_block(data, "", "")
         else:
-            log(f"probe GAGAL: {why[:160]} — fallback HTTP GET")
+            log(f"probe FAILED: {why[:160]} — HTTP GET fallback")
             html, text = http_fetch(url)
             if not text or text.startswith("FETCH GAGAL"):
-                verdict(conn, cid, "blocked", {"fetch": {"ok": False, "why": (text or "halaman kosong")[:200]}})
-                log("fetch gagal — blocked")
+                verdict(conn, cid, "blocked", {"fetch": {"ok": False, "why": (text or "empty page")[:200]}})
+                log("fetch failed — blocked")
                 return 1
             ctx = context_block(None, html, text)
 
         page_hay = ((data.get("text") if data else "") or "") + "\n" + (html if data is None else "")
         if bot_verify_page(page_hay):
-            log("halaman memakai verifikasi bot — draft akan dipaksa engine: camoufox")
+            log("page uses bot verification — draft will be forced to engine: camoufox")
 
         chains = policy_testnet_chains()
-        log(f"chain testnet dari policy: {chains}")
+        log(f"testnet chains from policy: {chains}")
         host = re.sub(r"^https?://([^/]+).*$", r"\1", url)
         lesson = lesson_block(host, row["quest_type"], row["name"])
         if lesson:
-            log(f"lesson: {lesson.count(chr(10))} baris disuntik ke prompt")
+            log(f"lesson: {lesson.count(chr(10))} lines injected into the prompt")
         feedback_block = (f"\n\nTEMPLATE LAMA GAGAL SAAT RUNTIME (perbaiki akar masalahnya, "
                           f"jangan ulangi pola yang sama):\n{runtime_fail}" if runtime_fail else "")
         user = (f"Nama kartu: {row['name']}\nQuest type: {row['quest_type']}\nURL: {url}\n"
@@ -614,13 +614,13 @@ def main() -> int:
                 + f"Chain testnet yang sah: {', '.join(chains) if chains else '(tidak ada)'}\n\n{ctx}"
                 + feedback_block)
 
-        # -------- F2: maks 2 percobaan tulis
+        # -------- F2: at most 2 write attempts
         tpl_id, last_err, written = None, "", []
         use_image = shot or ""
         for attempt in (1, 2):
             if time.time() - t_start > TOTAL_BUDGET:
-                last_err = last_err or f"budget {TOTAL_BUDGET}s habis"
-                log("budget habis — berhenti")
+                last_err = last_err or f"budget {TOTAL_BUDGET}s exhausted"
+                log("budget exhausted — stopping")
                 break
             try:
                 retry_hint = ""
@@ -630,13 +630,13 @@ def main() -> int:
                                     "Tanpa penjelasan, emoji, pagar kode, atau teks setelah dokumen.")
                 raw = llm(SYSTEM + retry_hint, user, image_path=use_image)
             except Exception as e:  # noqa: BLE001
-                log(f"llm gagal: {e}")
+                log(f"llm failed: {e}")
                 last_err = f"llm: {e}"
                 break
             body = clean_yaml(raw)
-            # YAML invalid = draft tak terpakai (7 Des: vision menghasilkan mapping
-            # rusak 2x dan baru ketahuan di `aa quest import`). Parse lokal dulu
-            # supaya error aslinya jadi umpan balik pass berikutnya.
+            # Invalid YAML = unusable draft (7 Dec: vision produced broken mappings
+            # 2x and it only surfaced at `aa quest import`). Parse locally first so
+            # the real error becomes the next pass's feedback.
             try:
                 import yaml as _yaml  # noqa: PLC0415
                 doc = _yaml.safe_load(body) or {}
@@ -645,49 +645,49 @@ def main() -> int:
                        for k, v in st.items()
                        if k in DICT_VERBS and not isinstance(v, (dict, type(None)))]
                 if bad:
-                    raise ValueError(f"step '{bad[0]}' harus mapping (dict), bukan string")
-                # Skema otoritatif: validator aa (KNOWN_KEYS/STEP_KEYS). Tanpa ini
-                # draft dengan kunci di tingkat atas baru gagal di `aa quest import`
-                # ("unknown keys: ['dismiss_overlays']", kartu 293 DeepX 10 Des).
+                    raise ValueError(f"step '{bad[0]}' must be a mapping (dict), not a string")
+                # Authoritative schema: the aa validator (KNOWN_KEYS/STEP_KEYS). Without this
+                # a draft with top-level keys only failed at `aa quest import`
+                # ("unknown keys: ['dismiss_overlays']", card 293 DeepX 10 Dec).
                 errs = _aa_schema_errors(doc)
                 if errs:
                     raise ValueError("skema: " + "; ".join(errs)[:220])
             except Exception as e:  # noqa: BLE001
-                last_err = f"YAML/format tidak valid: {type(e).__name__}: {str(e)[:200]}"
+                last_err = f"YAML/format invalid: {type(e).__name__}: {str(e)[:200]}"
                 log(last_err)
-                use_image = ""   # gambar cenderung menghasilkan struktur rusak → teks saja
+                use_image = ""   # images tend to produce broken structure → text only
                 continue
             m = re.search(r"^id:\s*([A-Za-z0-9._-]+)", body, re.M)
             if not m:
-                last_err = "YAML tanpa baris id:"
+                last_err = "YAML without an id: line"
                 log(last_err)
                 continue
             tpl_id = m.group(1)
             if "verify:" not in body:
-                last_err = "template tanpa blok verify:"
+                last_err = "template without a verify: block"
                 log(last_err)
                 continue
-            # Kartu berulang: task daily/weekly atau kind='cron' di project kartu ini
-            # → template wajib `daily: true` supaya executor mengulang sesuai cooldown
-            # (bukan done sekali jalan). Berlaku untuk project apa pun, bukan ASCI.
+            # Recurring card: a daily/weekly task or kind='cron' on this card's project
+            # → the template must be `daily: true` so the executor repeats per cooldown
+            # (not done once and gone). Applies to any project, not just ASCI.
             try:
                 rep = conn.execute(
                     "SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id=t.project_id "
                     "WHERE p.opp_id=? AND (t.freq IN ('daily','weekly') "
                     "OR COALESCE(t.kind,'manual')='cron')", (cid,)).fetchone()[0]
-            except Exception:  # noqa: BLE001 — DB lama tanpa kolom freq/kind: anggap sekali jalan
+            except Exception:  # noqa: BLE001 — old DB without freq/kind columns: treat as one-shot
                 rep = 0
             if rep and not re.search(r"^daily:\s*(true|yes|1)\s*$", body, re.M | re.I):
                 body = body.rstrip() + "\ndaily: true\ncooldown_hours: 24\n"
-                log("kartu berulang → daily: true + cooldown_hours: 24 disuntik")
+                log("recurring card → daily: true + cooldown_hours: 24 injected")
             if bot_verify_page(page_hay) and not has_engine_key(body):
                 body = body.rstrip() + "\nengine: camoufox\n"
                 try:
                     doc = _yaml.safe_load(body) or {}
-                except Exception:  # noqa: BLE001 — tetap tulis, import yang menilai
+                except Exception:  # noqa: BLE001 — write anyway, import is the judge
                     pass
-                log(f"percobaan {attempt}: engine: camoufox disuntik (verifikasi bot terdeteksi)")
-            for old_p in written:  # draft percobaan lalu: folder + cache aa dibersihkan
+                log(f"attempt {attempt}: engine: camoufox injected (bot verification detected)")
+            for old_p in written:  # previous attempt's draft: folder + aa cache cleaned
                 old_qid = old_p.stem
                 old_p.unlink(missing_ok=True)
                 (REPO_QUEST_DIR / old_p.name).unlink(missing_ok=True)
@@ -696,26 +696,26 @@ def main() -> int:
             qpath = QUEST_DIR / f"{tpl_id}.yaml"
             if qpath.exists() or (REPO_QUEST_DIR / f"{tpl_id}.yaml").exists():
                 verdict(conn, cid, "blocked", {"template": {
-                    "ok": False, "why": f"id bentrok: {tpl_id}.yaml sudah ada"}})
-                log(f"id bentrok: {tpl_id} — tidak menimpa")
+                    "ok": False, "why": f"id collision: {tpl_id}.yaml already exists"}})
+                log(f"id collision: {tpl_id} — not overwriting")
                 return 1
             qpath.write_text(body)
             (REPO_QUEST_DIR / f"{tpl_id}.yaml").write_text(body)
             written.append(qpath)
             imp_ok, imp_why = aa_import(qpath)
-            log(f"percobaan {attempt}: import={'ok' if imp_ok else 'GAGAL'} {imp_why[:160]}")
+            log(f"attempt {attempt}: import={'ok' if imp_ok else 'FAILED'} {imp_why[:160]}")
             ok, why2 = aa_validate(tpl_id) if imp_ok else (False, imp_why)
-            log(f"percobaan {attempt}: {tpl_id} aa_validate={'ok' if ok else 'GAGAL'} {why2[:200]}")
+            log(f"attempt {attempt}: {tpl_id} aa_validate={'ok' if ok else 'FAILED'} {why2[:200]}")
             if ok:
-                # Prestate gate (pelajaran CITIZENS): draft yang `verified` di
-                # halaman landing tidak membuktikan apa-apa. Tolak di sini supaya
-                # attempt berikutnya memperbaiki verify, bukan menulis template palsu.
+                # Prestate gate (CITIZENS lesson): a draft that is `verified` on the
+                # landing page proves nothing. Reject here so the next attempt
+                # fixes verify instead of shipping a fake template.
                 cand = {"raw": body, "path": str(qpath), "url": url,
                         "env": hv.env_of(hv.host_of(url))}
                 pre_ok, pre_why = hv.check_prestate(cand, url)
                 if not pre_ok:
                     last_err = pre_why
-                    log(f"percobaan {attempt}: draft ditolak prestate — {pre_why[:120]}")
+                    log(f"attempt {attempt}: draft rejected by prestate — {pre_why[:120]}")
                     tpl_id = None
                     qpath.unlink(missing_ok=True)
                     (REPO_QUEST_DIR / qpath.name).unlink(missing_ok=True)
@@ -731,15 +731,15 @@ def main() -> int:
             written.clear()
 
         if not tpl_id:
-            for p in written:  # jangan tinggalkan draft rusak yang bisa "cocok" ke host
+            for p in written:  # don't leave a broken draft that could "match" the host
                 p.unlink(missing_ok=True)
                 (REPO_QUEST_DIR / p.name).unlink(missing_ok=True)
                 aa_remove(p.stem)
             verdict(conn, cid, "blocked", {"template": {"ok": False,
-                                                        "why": (last_err or "gagal menulis template")[:200]}})
+                                                        "why": (last_err or "failed to write the template")[:200]}})
             if moves:
                 restore_moves(moves)
-            log(f"GAGAL — verdict blocked ({last_err[:120]})")
+            log(f"FAILED — verdict blocked ({last_err[:120]})")
             return 1
 
         try:
@@ -747,7 +747,7 @@ def main() -> int:
             conn.commit()
         except sqlite3.Error:
             pass
-        log(f"template {tpl_id} tertulis (probe_shot={shot or '-'}) — serahkan ke validator")
+        log(f"template {tpl_id} written (probe_shot={shot or '-'}) — handing it to the validator")
         conn.close()
         vb = Path(os.environ.get("HAT_VALIDATE_BIN", str(VALIDATE)))
         p = subprocess.run([sys.executable, str(vb), "--id", str(cid)],

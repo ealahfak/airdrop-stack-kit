@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { todayWIB, wibDaySql } from "@/lib/day";
 
-// F5a — antrean exec untuk hat-exec (dilindungi proxy Bearer via /api/exec/*)
+// F5a — the exec queue for hat-exec (protected by the Bearer proxy via /api/exec/*)
 export async function GET() {
   const s = (k: string) =>
     (db.prepare("SELECT value FROM settings WHERE key=?").get(k) as { value: string } | undefined)?.value;

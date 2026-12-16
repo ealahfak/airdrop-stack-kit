@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// Daftar kartu Peluang + aksi garap/skip/outcome (F2 awal — endpoint inti dulu).
+// Opportunities card list + garap/skip/outcome actions (early F2 — core endpoint first).
 export async function GET(req: Request) {
   const status = new URL(req.url).searchParams.get("status") ?? "new";
-  // Sertakan verdict probe (hat-probe F7a) supaya hasil cek otomatis TERLIHAT
-  // di kartu. Dulu verdict cuma ditulis ke settings dan tidak pernah dibaca
-  // siapa pun — kartu duduk di antrean tanpa indikator apa pun.
+  // Include the probe verdict (hat-probe F7a) so the automatic check result is VISIBLE
+  // on the card. The verdict used to be written to settings and never read by
+  // anyone — the card sat in the queue with no indicator at all.
   const rows = db
     .prepare(
       `SELECT o.*,
@@ -35,43 +35,43 @@ export async function POST(req: Request) {
   const { id, action, outcome, reward } = (await req.json().catch(() => ({}))) as {
     id?: number; action?: string; outcome?: string; reward?: string;
   };
-  if (!id || !action) return NextResponse.json({ error: "id + action wajib" }, { status: 400 });
+  if (!id || !action) return NextResponse.json({ error: "id + action required" }, { status: 400 });
   const now = new Date().toISOString();
-  // F2-B: setiap UPDATE dicek `changes` — dulu id hantu balas {"ok":true}
-  // (runner yang log ke kartu terhapus dikiranya sukses). 0 changes = 404,
-  // dengan pesan beda utk guard status (kartu ada tapi statusnya bukan itu).
+  // F2-B: every UPDATE checks `changes` — a ghost id used to get {"ok":true}
+  // (a runner logging to a deleted card thought it succeeded). 0 changes = 404,
+  // with a different message for the status guard (the card exists but not in that status).
   let r: { changes: number } | null = null;
-  let miss = "kartu nggak ada";
+  let miss = "card not found";
   if (action === "garap") {
     r = db.prepare("UPDATE opportunities SET status='garap', updated_at=? WHERE id=? AND status='new'").run(now, id);
-    miss = "kartu nggak ada / status bukan new";
+    miss = "card not found / status is not new";
   } else if (action === "done") {
     const out = String(outcome ?? "").trim().slice(0, 500);
-    if (!out) return NextResponse.json({ error: "outcome wajib utk done" }, { status: 400 });
-    // Tandai asal penyelesaian: manual (operator) vs exec (runner). Dulu kartu done
-    // manual dibiarkan proof_json NULL → tak bisa dibedakan dari "done" tanpa bukti.
+    if (!out) return NextResponse.json({ error: "outcome required for done" }, { status: 400 });
+    // Record where the completion came from: manual (operator) vs exec (runner). A done card
+    // done by hand left proof_json NULL → indistinguishable from "done" with no proof.
     // Runner menulis via='exec' + proof_file; manual menulis via='manual'.
     const proof = JSON.stringify({ via: "manual", at: now });
-    // F2-C2: JANGAN menimpa proof yang sudah ada. Kartu yang pernah ditutup
-    // runner (via='exec' + proof_file) lalu outcome-nya diedit manual tidak boleh
-    // kehilangan bukti eksekusinya. COALESCE(NULLIF(...)) = pertahankan yang lama.
+    // F2-C2: do NOT overwrite an existing proof. A card once closed
+    // by the runner (via='exec' + proof_file) and then edited by hand must not
+    // lose its execution proof. COALESCE(NULLIF(...)) = keep the old one.
     r = db.prepare(
       "UPDATE opportunities SET status='done', outcome=?, reward=?, proof_json=COALESCE(NULLIF(proof_json,''), ?), updated_at=? WHERE id=?",
     ).run(out, String(reward ?? "").slice(0, 100), proof, now, id);
   } else if (action === "skip") {
     const why = String(outcome ?? "").trim().slice(0, 200);
-    if (!why) return NextResponse.json({ error: "alasan skip wajib (K8)" }, { status: 400 });
+    if (!why) return NextResponse.json({ error: "skip reason required (K8)" }, { status: 400 });
     r = db.prepare("UPDATE opportunities SET status='skip', outcome=?, updated_at=? WHERE id=?").run(why, now, id);
   } else if (action === "acc") {
-    // V1 (3 Des): 🚀 Auto TIDAK lagi langsung ke antrean `acc`. Kartu masuk `valid`
-    // dulu → tab Agent section 🧪 Validasi → tombol Kerjakan → verdict ready →
-    // "Masuk antrean". Jalur lama (langsung acc) sengaja diputus supaya template
-    // diperiksa sebelum executor menyentuhnya.
+    // V1 (3 Dec): 🚀 Auto no longer goes straight to the `acc` queue. The card enters `valid`
+    // first → Agent tab 🧪 Validation section → Work button → verdict ready →
+    // "Enter queue". The old path (straight to acc) was cut on purpose so the template
+    // is checked before the executor touches it.
     r = db.prepare("UPDATE opportunities SET status='valid', updated_at=? WHERE id=? AND status='new'").run(now, id);
-    miss = "kartu nggak ada / status bukan new";
+    miss = "card not found / status is not new";
   } else if (action === "unacc") {
     r = db.prepare("UPDATE opportunities SET status='new', updated_at=? WHERE id=? AND status IN ('acc','valid')").run(now, id);
-    miss = "kartu nggak ada / status bukan acc|valid";
+    miss = "card not found / status is not acc|valid";
   } else {
     return NextResponse.json({ error: "action nggak dikenal" }, { status: 400 });
   }

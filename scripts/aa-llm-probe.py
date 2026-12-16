@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""aa-llm-probe.py — proba LIVE jalur LLM airdrop-agent (GRIND_*).
+"""aa-llm-probe.py — LIVE probe of the airdrop-agent LLM path (GRIND_*).
 
-Dipanggil route POST /api/settings/aa-llm-test. Membaca setting tracker
-aa_llm_provider/aa_llm_model/aa_llm_enabled, menulis GRIND_* sementara ke env
-proses, lalu memanggil humanize.llm (harness AA asli). Output JSON: verdict
-SIAP/RUSAK + provider/model/durasi/balasan.
+Called by the POST /api/settings/aa-llm-test route. Reads the tracker settings
+aa_llm_provider/aa_llm_model/aa_llm_enabled, writes GRIND_* temporarily into the
+process env, then calls humanize.llm (the real AA harness). JSON output: verdict
+SIAP/RUSAK + provider/model/duration/reply.
 """
 import json
 import os
@@ -21,8 +21,8 @@ PROVIDER_BASE = {
     "provider-a": "https://api.example.com/v1",
     "provider-b": "https://api2.example.com/v1",
 }
-# Nama env kunci per provider. Kandidat dicoba berurutan: nama generik dulu,
-# nama lama dipertahankan supaya instalasi yang sudah jalan tidak pecah.
+# Key env names per provider. Candidates are tried in order: generic name first,
+# the old name kept so existing installs don't break.
 PROVIDER_KEYENV = {
     "provider-d": ("PROVIDER_D_API_KEY", "HERMES_CUSTOM_PROVIDER_D_API_KEY"),
     "provider-a": ("PROVIDER_A_API_KEY", "HERMES_CUSTOM_API_PROVIDER_A_API_KEY"),
@@ -49,7 +49,7 @@ FUNCS = ("chat", "radar", "step", "dsl")
 
 
 class _FakePage:
-    """Stub DOM untuk uji jalur step: kandidat tombol tetap, tanpa browser."""
+    """DOM stub for the step-path test: fixed button candidates, no browser."""
 
     async def evaluate(self, _js, _arg=None):
         return ["Claim", "Verify", "Connect Wallet"]
@@ -60,7 +60,7 @@ class _FakeBrowser:
 
 
 def _run_func(name: str, humanize) -> dict:
-    """Panggil jalur ASLI tiap fungsi. SIAP hanya kalau jawaban lolos parse jalur itu."""
+    """Call the REAL path of each function. SIAP only when the answer parses on that path."""
     import asyncio
     import time as _t
 
@@ -79,12 +79,12 @@ def _run_func(name: str, humanize) -> dict:
         elif name == "step":
             from aa.quest import runner as _r
 
-            async def _no_click(_b, _t, timeout=0, attempts=0):  # jangan klik apa pun
+            async def _no_click(_b, _t, timeout=0, attempts=0):  # don't click anything
                 return None
 
-            _r._click_topmost = _no_click  # probe: uji jalur LLM saja, DOM tak disentuh
+            _r._click_topmost = _no_click  # probe: exercise the LLM path only, DOM untouched
             got = asyncio.run(_r._llm_click_fix(_FakeBrowser(), "Verify"))
-            ok, why = bool(got), f"pilih={got}"
+            ok, why = bool(got), f"picked={got}"
         else:
             from aa.quest import dsl as _d
             steps, warn = _d.steps_from_probe({"title": "Test", "url": "https://example.com",
@@ -109,11 +109,11 @@ def main() -> int:
     base = PROVIDER_BASE.get(provider)
     keyenvs = PROVIDER_KEYENV.get(provider) or ()
     if not base or not keyenvs:
-        print(json.dumps({"verdict": "RUSAK", "why": f"provider '{provider}' tidak dikenal"}))
+        print(json.dumps({"verdict": "RUSAK", "why": f"provider '{provider}' unknown"}))
         return 0
     key = next((v for v in (read_key(e) for e in keyenvs) if v), "")
     if not key:
-        print(json.dumps({"verdict": "RUSAK", "why": f"kunci {provider} kosong ({' | '.join(keyenvs)})"}))
+        print(json.dumps({"verdict": "RUSAK", "why": f"key for {provider} is empty ({' | '.join(keyenvs)})"}))
         return 0
     os.environ["GRIND_LLM_BASE_URL"] = base
     os.environ["GRIND_LLM_API_KEY"] = key
@@ -143,7 +143,7 @@ def main() -> int:
                               "dt": dt, "reply": out[:120]}))
         else:
             print(json.dumps({"verdict": "RUSAK", "prov": provider, "model": model,
-                              "dt": dt, "why": "llm() tidak membalas (empty/timeout)"}))
+                              "dt": dt, "why": "llm() did not answer (empty/timeout)"}))
     except Exception as e:  # noqa: BLE001
         print(json.dumps({"verdict": "RUSAK", "prov": provider, "model": model,
                           "why": f"{type(e).__name__}: {str(e)[:160]}"}))

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { sendTelegram } from "@/lib/notify";
 
-// Test notif 3 rasa (paritas v1): plain / digest / garapan.
+// Three-flavour test notification (v1 parity): plain / digest / jobs.
 const PREVIEW: Record<string, string> = {
-  plain: "🔔 <b>Tes notifikasi</b> — jalur tracker → Telegram jalan.",
-  digest: "🌅 <b>Preview digest pagi</b>\n8 kartu baru · 2 garapan aktif · semua job hidup",
-  garapan: "🎯 <b>Pengingat garapan</b>\n3 task nunggu hari ini — 1 project belum disentuh.",
+  plain: "🔔 <b>Test notification</b> — the tracker → Telegram path works.",
+  digest: "🌅 <b>Morning digest preview</b>\n8 new cards · 2 active jobs · all jobs alive",
+  garapan: "🎯 <b>Jobs reminder</b>\n3 tasks pending today — 1 project untouched.",
 };
 
 export async function POST(req: Request) {

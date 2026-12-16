@@ -42,8 +42,8 @@ def init(random_vault_password: bool = False, force: bool = False) -> tuple[dict
                  "discord_servers.yaml", "faucets.yaml", "providers.yaml", "autopilot.yaml"):
         p = config.HOME / name
         src = config.CONFIG_DIR / name
-        # Paket ini tidak mengirim semua template config; yang tidak ada dilewati
-        # (modul membaca {} saat file hilang, bukan crash).
+        # This package does not ship every config template; the missing ones are skipped
+        # (modules read {} when the file is absent, rather than crashing).
         if not p.exists() and src.exists():
             shutil.copy2(src, p)
             made.append(name)
@@ -76,11 +76,11 @@ def doctor(offline: bool = False) -> tuple[dict, list[str]]:
     checks = {}
 
     def add(name, ok, detail="", optional=False):
-        """Catat satu check.
+        """Record one check.
 
-        `optional=True` = fitur yang SENGAJA belum diaktifkan. Bukan cacat:
-        `ok` tetap False (jujur soal keadaan), tapi masuk hitungan terpisah
-        supaya ringkasan tidak menyamakan "belum dipasang" dengan "rusak".
+        `optional=True` = a feature DELIBERATELY not enabled. Not a defect:
+        `ok` stays False (honest about the state), but it counts separately
+        so the summary does not equate "not installed yet" with "broken".
         """
         checks[name] = {"ok": bool(ok), "detail": detail, "optional": bool(optional)}
 
@@ -93,17 +93,17 @@ def doctor(offline: bool = False) -> tuple[dict, list[str]]:
     add("wallets", bool(db.rows("SELECT 1 FROM wallets LIMIT 1")))
     add("telegram_report", notify_mod.enabled())
     add("telegram_user", bool(config.env("TG_API_ID") and config.env("TG_API_HASH")))
-    # Doctor harus memeriksa SUMBER YANG BENAR-BENAR DIPAKAI, bukan env mentah.
-    # Tiga check di bawah dulu berbohong: X dilaporkan FAIL padahal sesi browser
-    # hidup (203 cookie, `aa x status` logged_in=true), dan email dilaporkan FAIL
-    # padahal kredensial IMAP per-identity tersimpan di vault. Doctor yang bohong
-    # bikin operator mengejar masalah yang tidak ada.
+    # Doctor must check the SOURCE ACTUALLY IN USE, not the raw env.
+    # Three checks below used to lie: X was reported FAIL while the browser session
+    # was alive (203 cookies, `aa x status` logged_in=true), and email was reported FAIL
+    # while per-identity IMAP credentials sat in the vault. A doctor that lies
+    # sends the operator chasing problems that do not exist.
     _x_env = bool(config.env("X_BEARER_TOKEN"))
     _x_sess = bool(db.rows("SELECT 1 FROM socials WHERE platform='x' AND status='active'"))
     add("x_api", _x_env or _x_sess,
-        "bearer token" if _x_env else ("sesi browser" if _x_sess else "belum ada"))
+        "bearer token" if _x_env else ("browser session" if _x_sess else "none yet"))
     add("discord", bool(config.env("DISCORD_USER_TOKEN") or db.rows("SELECT 1 FROM socials WHERE platform='discord'")))
-    # Email: env global ATAU secret per-identity di vault (jalur `aa email add`).
+    # Email: global env OR a per-identity secret in the vault (`aa email add` path).
     _imap_env = bool(config.env("IMAP_HOST") and config.env("IMAP_PASSWORD"))
     _imap_ids = []
     if not _imap_env:
@@ -116,30 +116,30 @@ def doctor(offline: bool = False) -> tuple[dict, list[str]]:
         except Exception:  # noqa: BLE001
             pass
     add("email", _imap_env or bool(_imap_ids),
-        "env global" if _imap_env else (f"vault: {len(_imap_ids)} identity" if _imap_ids else "belum ada"))
+        "global env" if _imap_env else (f"vault: {len(_imap_ids)} identity" if _imap_ids else "none yet"))
     add("solana", _has("solders"))
     browsers = config.env("PLAYWRIGHT_BROWSERS_PATH") or config.env("AA_BROWSERS_PATH") or \
         str(Path.home() / "Library" / "Caches" / "ms-playwright" if sys.platform == "darwin"
             else Path.home() / ".cache" / "ms-playwright")
     add("browser", _has("playwright") and Path(browsers).exists(), browsers)
-    # Foundry TIDAK di PATH host ini (~/.foundry/bin). Pakai probe yang sama
-    # dengan deploy/compile (F19); `shutil.which` mentah melaporkan FAIL padahal
-    # forge 1.8.5 hidup — dan doctor yang bohong bikin orang mengejar masalah
-    # yang tidak ada.
+    # Foundry is NOT on this host's PATH (~/.foundry/bin). Use the same probe as
+    # deploy/compile (F19); a raw `shutil.which` reported FAIL while
+    # forge 1.8.5 was alive — and a lying doctor sends people chasing problems
+    # that do not exist.
     try:
         from .testnet import deploy as _deploy
         _forge = _deploy._which("forge") or ""
     except Exception:  # noqa: BLE001
         _forge = shutil.which("forge") or ""
     add("forge", bool(_forge), _forge)
-    # Captcha token-solver SENGAJA belum aktif (keputusan operator 30 Nov 2026).
-    # Ditandai `optional` supaya tidak terbaca sebagai cacat yang harus dikejar:
-    # `aa doctor` tetap exit 0, dan ringkasannya memisahkan gagal-wajib dari
-    # belum-aktif-disengaja.
+    # The captcha token solver is DELIBERATELY off (operator decision 30 Nov 2026).
+    # It is marked `optional` so it does not read as a defect to chase:
+    # `aa doctor` still exits 0, and the summary separates must-pass failures from
+    # deliberately-inactive features.
     _cap_key = bool(config.env("CAPTCHA_API_KEY"))
     _cap_prov = bool(config.env("CAPTCHA_PROVIDER"))
     add("captcha", _cap_key and _cap_prov,
-        "aktif" if (_cap_key and _cap_prov) else "belum aktif (disengaja)", optional=True)
+        "active" if (_cap_key and _cap_prov) else "not active (deliberate)", optional=True)
     if not offline:
         for c in chains.all_chains():
             try:
@@ -148,16 +148,16 @@ def doctor(offline: bool = False) -> tuple[dict, list[str]]:
             except Exception as e:  # noqa: BLE001
                 add(f"rpc_{c}", False, str(e)[:80])
     bad = [k for k, v in checks.items() if not v["ok"]]
-    # Pisahkan "rusak" dari "belum diaktifkan". Sebelumnya `fail` mencampur
-    # keduanya, jadi fitur yang sengaja tidur (captcha) terbaca seperti cacat.
+    # Separate "broken" from "not enabled yet". `fail` used to mix both,
+    # so a deliberately sleeping feature (captcha) read like a defect.
     broken = [k for k, v in checks.items() if not v["ok"] and not v.get("optional")]
     pending = [k for k, v in checks.items() if not v["ok"] and v.get("optional")]
     ok_n = sum(1 for v in checks.values() if v["ok"])
     summary = f"{ok_n}/{len(checks)} OK"
     if broken:
-        summary += f" · rusak: {len(broken)}"
+        summary += f" · broken: {len(broken)}"
     if pending:
-        summary += f" · belum aktif: {len(pending)}"
+        summary += f" · not active: {len(pending)}"
     return ({"checks": checks, "fail": bad, "broken": broken, "pending": pending,
              "summary": summary, "version": __version__},
             ["fix: " + ", ".join(broken) if broken else "aa identity new mymain",
@@ -173,13 +173,13 @@ def _has(mod: str) -> bool:
 
 
 def status() -> tuple[dict, list[str]]:
-    """Ringkasan runtime.
+    """Runtime summary.
 
-    `wallet_mode` WAJIB diekspos: tanpa itu tidak ada cara memastikan apakah
-    operasi akan memakai keystore wallet-management (`wm`, default) atau vault
-    aa (`internal`). Dua angka wallet dibedakan karena artinya beda:
-      - `wallets`      : wallet yang benar-benar dipakai (mode WM -> 1 per chain)
-      - `wallets_local`: baris tabel `wallets` aa, termasuk burner terarsip
+    `wallet_mode` MUST be exposed: without it there is no way to confirm whether an
+    operation will use the wallet-management keystore (`wm`, default) or the aa
+    vault (`internal`). The two wallet counts are kept apart because they mean different things:
+      - `wallets`      : the wallets actually in use (WM mode -> 1 per chain)
+      - `wallets_local`: rows of the aa `wallets` table, including the archived burner
     """
     wm = vault.wm_mode()
     local = db.scalar("SELECT COUNT(*) FROM wallets", (), 0)
@@ -290,9 +290,9 @@ def wallet_new(identity: str, chain: str = "both", count: int = 1, mode: str = "
 
 def wallet_list(identity: str, chain: str = "") -> tuple[dict, list[str]]:
     r = db.identity(identity)
-    # Mode WM: wallet yang benar-benar dipakai cuma satu (keystore Foundry).
-    # Menampilkan burner vault aa di sini menyesatkan — labelnya tidak akan
-    # pernah dipakai untuk sign.
+    # WM mode: exactly one wallet is really in use (the Foundry keystore).
+    # Showing the aa vault burner here is misleading — its label will never
+    # be used to sign.
     if vault.wm_mode():
         try:
             from .browser import wm_bridge
@@ -307,7 +307,7 @@ def wallet_list(identity: str, chain: str = "") -> tuple[dict, list[str]]:
             if chain:
                 rows = [x for x in rows if x["chain"] == chain]
         except Exception as e:  # noqa: BLE001
-            raise SystemExit(f"mode WM aktif tapi wallet-management tidak terbaca: {e}") from None
+            raise SystemExit(f"WM mode is active but wallet-management cannot be read: {e}") from None
         return ({"identity": r["id"], "wallets": rows, "source": "wallet-management"},
                 ["aa wallet balance --identity " + r["id"]])
     ws = db.rows("SELECT w.label,w.chain,w.address,w.kind FROM wallets w WHERE identity_id=?"
@@ -319,9 +319,9 @@ def wallet_list(identity: str, chain: str = "") -> tuple[dict, list[str]]:
 def wallet_balance(identity: str, chain: str | None = None) -> dict:
     r = db.identity(identity)
     out = []
-    # Mode WM: saldo yang relevan adalah saldo wallet-management (Executor1),
-    # bukan burner vault aa. Tanpa cabang ini operator membaca saldo burner
-    # kosong sambil tanda tangan keluar dari wallet lain.
+    # WM mode: the relevant balance is the wallet-management balance (Executor1),
+    # not the aa vault burner. Without this branch the operator read an empty
+    # burner balance while signatures came from another wallet.
     if vault.wm_mode():
         try:
             from .browser import wm_bridge
@@ -331,7 +331,7 @@ def wallet_balance(identity: str, chain: str | None = None) -> dict:
             except Exception:  # noqa: BLE001
                 pass
         except Exception as e:  # noqa: BLE001
-            raise SystemExit(f"mode WM aktif tapi wallet-management tidak terbaca: {e}") from None
+            raise SystemExit(f"WM mode is active but wallet-management cannot be read: {e}") from None
         for c in chains.all_chains():
             if chain and c != chain:
                 continue
@@ -374,9 +374,9 @@ def wallet_balance(identity: str, chain: str | None = None) -> dict:
 def do_send(chain: str, identity: str, label: str, to: str, amount: float = 0,
             broadcast: bool = False, data: str = "0x") -> dict:
     r = db.identity(identity)
-    # Routing chain dulu: rantai Solana punya jalur sendiri (sol.send). Tanpa
-    # cabang ini alamat base58 dibuang ke to_checksum_address dan meledak
-    # "Unknown format" — bug lama yang ketahuan saat menguji mode WM.
+    # Route the chain first: Solana chains have their own path (sol.send). Without
+    # this branch a base58 address went into to_checksum_address and blew up with
+    # "Unknown format" — an old bug found while testing WM mode.
     cfg = policy.chain(chain)
     if cfg.get("kind") == "solana":
         w = solw.resolve(r["id"], label)
@@ -387,7 +387,7 @@ def do_send(chain: str, identity: str, label: str, to: str, amount: float = 0,
         if not gates.consume(payload):
             want, reasons = policy.needs_gate("tx", mainnet=not cfg.get("testnet"), contract_ok=True)
             if want:
-                gates.require("tx", f"SOL send {amount} → {to} dari {w['label']}", payload)
+                gates.require("tx", f"SOL send {amount} → {to} from {w['label']}", payload)
         return solw.send(cfg, w["label"], to, lamports, broadcast=broadcast,
                          identity_id=r["id"], chain_name=chain)
     w = evmw.resolve(r["id"], label)
@@ -413,7 +413,7 @@ def wallet_sol_send(args) -> tuple[dict, list[str]]:
     if not gates.consume(payload):
         want, reasons = policy.needs_gate("tx", mainnet=not cfg.get("testnet"), contract_ok=True)
         if want:
-            gates.require("tx", f"SOL send {args.amount} → {args.to} dari {w['label']}", payload)
+            gates.require("tx", f"SOL send {args.amount} → {args.to} from {w['label']}", payload)
     out = solw.send(cfg, w["label"], args.to, lamports, broadcast=args.broadcast,
                     identity_id=r["id"], chain_name=args.chain)
     return out, []
@@ -592,12 +592,12 @@ def quest_cmd(args) -> tuple[dict, list[str]]:
 
     if args.quest_cmd == "new":
         if getattr(args, "gen", False):
-            # T6: probe halaman nyata (headless), lalu LLM susun step. Gagal probe / LLM →
-            # fallback scaffold. Nol hard-fail.
+            # T6: probe the real page (headless), then let the LLM compose the steps. Probe / LLM
+            # failure → scaffold fallback. Zero hard-fail.
             rows = db.identities()
             iid = db.identity(args.identity)["id"] if getattr(args, "identity", "") else (rows[0]["id"] if rows else "")
             if not iid:
-                raise Denied("--gen butuh identity (aa identity new <label> ...) dulu")
+                raise Denied("--gen needs an identity first (aa identity new <label> ...)")
             from .browser.engine import Browser
             from .quest import dsl as _dsl
 
@@ -648,7 +648,7 @@ def quest_cmd(args) -> tuple[dict, list[str]]:
             raise Denied("no identity yet (aa identity new ...)")
 
         async def look():
-            # headless dari env: probe dulu hardcode headless=False → gagal di host tanpa X
+            # headless from env: the probe used to hardcode headless=False → failed on hosts without X
             async with Browser(iid, headless=config.env_bool("BROWSER_HEADLESS", True)) as b:
                 out = await b.goto(args.url)
                 await b.human_wait(2.5, 4.5)
@@ -1375,12 +1375,12 @@ def build() -> argparse.ArgumentParser:
     sos = so.add_parser("status")
     sos.add_argument("--identity", required=True)
     sos.add_argument("--live", action="store_true",
-                     help="buka platform sungguhan (lebih lambat, tapi tidak bisa bohong)")
+                     help="open the real platform (slower, but it cannot lie)")
     sos.set_defaults(fn=envelope_run, target=social_cmd)
     sod = so.add_parser("detect")
     sod.add_argument("--identity", required=True)
     sod.add_argument("--live", action="store_true",
-                     help="buka platform sungguhan dan daftarkan yang terbukti hidup")
+                     help="open the real platform and register the ones proven alive")
     sod.add_argument("--platforms", nargs="+", default=None,
                      choices=["x", "discord", "telegram", "gmail", "google"])
     sod.set_defaults(fn=envelope_run, target=social_cmd)
@@ -1398,7 +1398,7 @@ def build() -> argparse.ArgumentParser:
             sp.add_argument("--platforms", nargs="+", default=["x", "discord"])
         if name == "status":
             sp.add_argument("--live", action="store_true",
-                            help="buka platform sungguhan (bukti, bukan registry)")
+                            help="open the real platform (proof, not the registry)")
         sp.set_defaults(fn=envelope_run, target=session_cmd)
 
     ex = sub.add_parser("ext").add_subparsers(dest="e2_cmd", required=True)

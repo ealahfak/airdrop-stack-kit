@@ -35,8 +35,8 @@ def sitekey_of(html: str, kind: str) -> str:
     m = re.search(r'sitekey["\']?\s*[:=]\s*["\'](0x[0-9A-Za-z_-]{10,})', html)
     if m:
         return m.group(1)
-    # Privy/React merender widget tanpa data-sitekey; sitekey ada di path iframe
-    # challenges.cloudflare.com/.../<0xSITEKEY>/...
+    # Privy/React renders the widget without data-sitekey; the sitekey sits in the iframe
+    # path challenges.cloudflare.com/.../<0xSITEKEY>/...
     m = re.search(r'challenges\.cloudflare\.com/[^"\'\s]*?(0x[0-9A-Za-z_-]{10,})', html)
     return m.group(1) if m else ""
 
@@ -53,9 +53,9 @@ def detect(page_html: str, url: str) -> dict | None:
         m = re.search(rx, page_html, re.I)
         if m:
             return {"type": kind, "sitekey": next(g for g in m.groups() if g)}
-    # Urutan penting: hCaptcha menanam string "g-recaptcha-response" (kompat) di
-    # HTML, jadi cek hcaptcha DULU — kalau tidak, widget hCaptcha dilaporkan
-    # sebagai recaptcha dan solver memanggil method yang salah (lightfaucet 10 Des).
+    # Order matters: hCaptcha embeds the string "g-recaptcha-response" (compat) in the
+    # HTML, so check hcaptcha FIRST — otherwise an hCaptcha widget is reported as
+    # recaptcha and the solver calls the wrong method (lightfaucet 10 Dec).
     if "h-captcha" in page_html or "hcaptcha.com" in page_html:
         return {"type": "hcaptcha", "sitekey": ""}
     if "g-recaptcha" in page_html:
@@ -66,14 +66,14 @@ def detect(page_html: str, url: str) -> dict | None:
 
 
 async def solve_in_session(page, timeout: int = None) -> dict:
-    """Selesaikan Turnstile DI BROWSER INI (bukan token transplant).
+    """Solve Turnstile IN THIS BROWSER (not a transplanted token).
 
-    Dua jalur:
-      1. auto-pass  — widget managed menyelesaikan sendiri; kita poll nilai
-         `[name=cf-turnstile-response]` sampai terisi (browser headful/stealth).
-      2. klik widget — klik area checkbox di dalam frame challenges.cloudflare.com,
-         lalu poll lagi.
-    Return {"state": "solved"|"pending", "via": "auto"|"click"|None}.
+    Two paths:
+      1. auto-pass — the managed widget solves itself; we poll the value of
+         `[name=cf-turnstile-response]` until it is filled (headful/stealth browser).
+      2. click the widget — click the checkbox area inside the challenges.cloudflare.com
+         frame, then poll again.
+    Returns {"state": "solved"|"pending", "via": "auto"|"click"|None}.
     """
     timeout = timeout or int(__import__("os").environ.get("AA_TURNSTILE_WAIT", "40"))
     js = ("() => { const e = document.querySelector('[name=cf-turnstile-response]');"
@@ -91,8 +91,8 @@ async def solve_in_session(page, timeout: int = None) -> dict:
             return {"state": "solved", "via": "auto", "len": len(tok)}
         await asyncio.sleep(2)
 
-    # Klik widget di frame Turnstile (fallback). Cross-origin frame tetap bisa
-    # diakses lewat Playwright frame locator.
+    # Click the widget in the Turnstile frame (fallback). A cross-origin frame can
+    # still be reached through a Playwright frame locator.
     try:
         for fr in page.frames:
             if "challenges.cloudflare.com" not in (fr.url or ""):
@@ -121,8 +121,8 @@ async def solve_on_page(page) -> dict:
     found = detect(html, page.url)
     if not found:
         return {"present": False}
-    # Sitekey kadang hanya ada di URL frame Turnstile (widget dibuat via JS,
-    # iframe tanpa atribut src di HTML — LoopLabs/Privy 8 Des).
+    # The sitekey sometimes only exists in the Turnstile frame URL (the widget is built
+    # by JS, the iframe has no src attribute in the HTML — LoopLabs/Privy 8 Dec).
     if not found.get("sitekey"):
         for fr in getattr(page, "frames", []) or []:
             m = re.search(r"(0x[0-9A-Za-z_-]{10,})", fr.url or "")
@@ -130,8 +130,8 @@ async def solve_on_page(page) -> dict:
                 found["sitekey"] = m.group(1)
                 break
     if not found.get("sitekey"):
-        # hCaptcha/react-hcaptcha mengirim sitekey lewat JS (captcha_hook.js),
-        # bukan atribut HTML — lightfaucet.ai 10 Des. Cek juga param frame.
+        # hCaptcha/react-hcaptcha sends the sitekey via JS (captcha_hook.js),
+        # not an HTML attribute — lightfaucet.ai 10 Dec. Also check the frame param.
         for fr in getattr(page, "frames", []) or []:
             m = re.search(r"[?&#]sitekey=([0-9a-zA-Z-]{20,})", fr.url or "")
             if m:
@@ -154,7 +154,7 @@ async def solve_on_page(page) -> dict:
         return {"present": True, "type": "cloudflare", "state": "manual"}
     if not found["sitekey"]:
         return {"present": True, "type": found["type"], "state": "manual", "reason": "sitekey not found"}
-    # Turnstile: coba selesaikan DI SESI INI dulu (token native, tidak ditolak situs).
+    # Turnstile: try to solve it IN THIS SESSION first (native token, not refused by the site).
     if found["type"] == "turnstile":
         ins = await solve_in_session(page)
         if ins.get("state") == "solved":
@@ -165,13 +165,13 @@ async def solve_on_page(page) -> dict:
     if prov not in PROVIDERS or (prov in ("2captcha", "anticaptcha") and not key):
         return {"present": True, "type": found["type"], "state": "manual",
                 "reason": "set CAPTCHA_PROVIDER + CAPTCHA_API_KEY"}
-    # SCTG TIDAK mendaftarkan hCaptcha sebagai fungsi (index 88 fungsi, cek 11 Des):
-    # create "berhasil" tapi hasilnya acak — 1 sukses dari 4 percobaan. Jangan
-    # bakar 3x150 s per run: langsung serahkan ke operator (default), atau paksa
-    # dengan CAPTCHA_ALLOW_HCAPTCHA=1 bila mau menembak peluang acak.
+    # SCTG does NOT register hCaptcha as a function (88-function index, checked 11 Dec):
+    # create "succeeds" but the result is random — 1 success out of 4 attempts. Do not
+    # burn 3x150 s per run: hand it to the operator (default), or force it
+    # with CAPTCHA_ALLOW_HCAPTCHA=1 if you want to gamble on the random chance.
     if prov == "sctg" and found["type"] == "hcaptcha" and not config.env_bool("CAPTCHA_ALLOW_HCAPTCHA", False):
         return {"present": True, "type": "hcaptcha", "state": "manual",
-                "reason": "provider sctg tidak mendukung hCaptcha (Turnstile/reCAPTCHA OK)"}
+                "reason": "provider sctg does not support hCaptcha (Turnstile/reCAPTCHA OK)"}
     solve_timeout = 180
     try:
         token = await asyncio.to_thread(_solve, prov, key, found["type"], found["sitekey"],
@@ -195,7 +195,7 @@ def _solve(provider: str, key: str, kind: str, sitekey: str, url: str, timeout: 
         r.raise_for_status()
         tid = (r.json() or {}).get("task_id")
         if not tid:
-            raise RuntimeError(f"boterdrop: tanpa task_id ({r.text[:120]})")
+            raise RuntimeError(f"boterdrop: no task_id ({r.text[:120]})")
         end = time.time() + timeout
         while time.time() < end:
             time.sleep(2)
@@ -205,15 +205,15 @@ def _solve(provider: str, key: str, kind: str, sitekey: str, url: str, timeout: 
                 val = q.get("value") or q.get("token") or ""
                 if val:
                     return val
-                raise RuntimeError("boterdrop: token kosong")
+                raise RuntimeError("boterdrop: empty token")
             if st == "error":
                 raise RuntimeError(f"boterdrop: {q.get('value') or q.get('message')}")
         raise TimeoutError("boterdrop timeout")
     if provider == "cfsolve":
-        # Solver request-based tanpa browser (turnstile-cfsolve :8001).
-        # Hanya Turnstile; hCaptcha/reCAPTCHA tetap lewat boterdrop/SCTG.
+        # Request-based solver without a browser (turnstile-cfsolve :8001).
+        # Turnstile only; hCaptcha/reCAPTCHA still go through boterdrop/SCTG.
         if kind != "turnstile":
-            raise RuntimeError(f"cfsolve tidak mendukung {kind} (Turnstile saja)")
+            raise RuntimeError(f"cfsolve does not support {kind} (Turnstile only)")
         base = config.env("CFSOLVE_URL", "http://127.0.0.1:8001/solve")
         payload = {"url": url, "sitekey": sitekey, "timeout": min(int(timeout), 240)}
         if action:
@@ -224,7 +224,7 @@ def _solve(provider: str, key: str, kind: str, sitekey: str, url: str, timeout: 
             return d["token"]
         raise RuntimeError(f"cfsolve: {d.get('error') or str(d)[:160]}")
     if provider in ("2captcha", "sctg"):
-        # SCTG (sctg.xyz) memakai API 2captcha (in.php/res.php), basis URL beda.
+        # SCTG (sctg.xyz) uses the 2captcha API (in.php/res.php), with a different base URL.
         base = "https://sctg.xyz" if provider == "sctg" else config.env("CAPTCHA_BASE_2CAP", "https://2captcha.com").rstrip("/")
         method = {"recaptcha": "userrecaptcha", "hcaptcha": "hcaptcha", "turnstile": "turnstile"}[kind]
         form = {"key": key, "method": method, "googlekey" if kind == "recaptcha" else "sitekey": sitekey,
@@ -255,8 +255,8 @@ def _solve(provider: str, key: str, kind: str, sitekey: str, url: str, timeout: 
                     last = str(q.get("request"))
                     break
             if "UNSOLVABLE" in last:
-                continue  # coba task baru
-        raise RuntimeError(f"{provider}: {last or 'timeout'} (setelah {tries} percobaan)")
+                continue  # try a new task
+        raise RuntimeError(f"{provider}: {last or 'timeout'} (after {tries} attempts)")
     # anticaptcha
     task = {"type": {"recaptcha": "RecaptchaV2TaskProxyless", "hcaptcha": "HCaptchaTaskProxyless",
                      "turnstile": "TurnstileTaskProxyless"}[kind],

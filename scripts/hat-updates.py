@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""hat-updates — F10a: info update project garapan (2x/hari).
+"""hat-updates — F10a: work-project update info (2x/day).
 
-Untuk tiap project status='active': cari pesan BARU di 10 grup whitelisted yang
-nyebut nama project (setelah watermark) → LLM sintesis relevan buat farmer →
-simpan settings update:<project_id> (append, maks 10) + watermark.
-Pagar: flag llm_func_updates, maks 3 project/run, nol pesan baru = nol call,
-breaker shared, fail-open.
+For each project with status='active': find NEW messages in the 10 whitelisted groups
+that mention the project name (past the watermark) → LLM synthesizes what matters to
+the farmer → store settings update:<project_id> (append, max 10) + watermark.
+Guards: llm_func_updates flag, max 3 projects/run, no new messages = no call,
+shared breaker, fail-open.
 """
 import json
 import os
@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 DB = os.environ.get("HAT_DB", "./data/airdrop.db")
 MAX_PROJECTS = 3
 MAX_TOKENS = 2000
-# FIX: 240s x chain = lebih lama dari interval cron -> run menumpuk. 75s cukup.
+# FIX: 240s x chain = longer than the cron interval -> runs pile up. 75s is enough.
 TIMEOUT_LLM = 110
 GENERIC = set("""airdrop blockchain chain network protocol foundation finance official testnet mainnet
 quest labs lab dao the and app new token coin crypto quantum exchange model action gtd wl fcfs nft
@@ -38,7 +38,7 @@ def bump_breaker(db):
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(n),))
     db.commit()
     if n >= 10:
-        send_tg(db, f"🚨 LLM BREAKER TRIP ({n} fails) — hat-updates berhenti. Reset manual.")
+        send_tg(db, f"🚨 LLM BREAKER TRIP ({n} fails) — hat-updates stopped. Reset manually.")
 
 
 def send_tg(db, text):
@@ -75,10 +75,10 @@ def llm_summarize(db, name, msgs):
         m = re.match(r"^([A-Z_]+)=(.*)$", line.strip())
         if m:
             env[m.group(1)] = m.group(2)
-    # 1 Des: provider-a 401 (key mati) — provider_chain memilih endpoint hidup (provider-b).
+    # 1 Dec: provider-a 401 (dead key) — provider_chain picks a live endpoint (provider-b).
     import sys as _sys
     _sys.path.insert(0, "./scripts")
-    # FIX: model dari setting DB, jangan hardcode (deepseek-v4-flash mati di provider-b)
+    # FIX: model from the DB setting, don't hardcode (deepseek-v4-flash is dead on provider-b)
     _model = setting(db, "llm_model", "deepseek-v4-flash") or "deepseek-v4-flash"
     chatter = "\n".join(f"[{m[1]} {m[2][:10]}] {m[0]}" for m in msgs[:25])
     system = (
@@ -90,7 +90,7 @@ def llm_summarize(db, name, msgs):
         "(action_hint = 1 langkah konkret yang disarankan, kosong kalau nggak ada)"
     )
     user = f"Project: {name}\nPESAN BARU:\n{chatter[:2400]}"
-    # FIX: pakai call_llm_chain (retry + fallback + Connection: close)
+    # FIX: use call_llm_chain (retry + fallback + Connection: close)
     from provider_chain import call_llm_chain as _call
     _errs = []
     txt, _used = _call(setting(db, "llm_provider", "provider-b") or "provider-b", _model,
@@ -98,7 +98,7 @@ def llm_summarize(db, name, msgs):
                         {"role": "user", "content": user}],
                        MAX_TOKENS, timeout=TIMEOUT_LLM, errors=_errs)
     if not txt:
-        raise RuntimeError("semua provider gagal: " + "; ".join(f"{a}:{b}" for a, b in _errs[:4]))
+        raise RuntimeError("all providers failed: " + "; ".join(f"{a}:{b}" for a, b in _errs[:4]))
     txt = txt or ""
     s, e = txt.find("{"), txt.rfind("}")
     if s == -1 or e <= s:
@@ -106,7 +106,7 @@ def llm_summarize(db, name, msgs):
     try:
         return json.loads(txt[s:e + 1])
     except ValueError:
-        return None  # P1-11b: JSON kepotong dari LLM jangan bikin job crash (rc!=0)
+        return None  # P1-11b: truncated JSON from the LLM must not crash the job (rc!=0)
 
 
 def main() -> int:
@@ -120,12 +120,12 @@ def main() -> int:
         if int(setting(db, "llm_breaker_fails", "0") or 0) >= 10:
             return 0
 
-        # P1-11: tanpa ORDER BY, SQLite kasih urutan fisik — project lama bisa
-        # tak pernah kebagian (dan watermark-nya basi). Prioritas yang baru diubah.
+        # P1-11: without ORDER BY, SQLite returns physical order — old projects may
+        # never get a turn (and their watermark goes stale). Priority goes to recently changed.
         rows = db.execute("SELECT id, name FROM projects WHERE status='active' ORDER BY id DESC LIMIT 20").fetchall()
         if not rows:
             return 0
-        print(f"[hat-updates] {len(rows)} project digarapan — proses maks {MAX_PROJECTS}")
+        print(f"[hat-updates] {len(rows)} projects being worked — processing max {MAX_PROJECTS}")
         for pid, pname in rows[:MAX_PROJECTS]:
             tokens = name_tokens(pname)
             if not tokens:
@@ -144,10 +144,10 @@ def main() -> int:
                 out = llm_summarize(db, pname, fresh)
             except Exception as e:
                 bump_breaker(db)
-                print(f"🚨 LLM gagal {pname}: {type(e).__name__}: {str(e)[:80]}")
+                print(f"🚨 LLM failed for {pname}: {type(e).__name__}: {str(e)[:80]}")
                 continue
             if not out or not out.get("relevan"):
-                print(f"[hat-updates] {pname}: nol update relevan ({len(fresh)} pesan)")
+                print(f"[hat-updates] {pname}: no relevant update ({len(fresh)} messages)")
             else:
                 items_raw = setting(db, f"update:{pid}", "[]")
                 try:
@@ -163,8 +163,8 @@ def main() -> int:
                            (f"update:{pid}", json.dumps(items[-10:])))
                 hint = f"\n💡 {out.get('action_hint')}" if out.get("action_hint") else ""
                 send_tg(db, f"🔄 <b>UPDATE — {pname}</b>\n{out.get('ringkasan', '')[:300]}{hint}")
-                print(f"[hat-updates] {pname}: update baru ({len(fresh)} pesan)")
-            # watermark = tanggal pesan terbaru (setelah LLM sukses ATAU nol-relevan — sama-sama sudah diproses)
+                print(f"[hat-updates] {pname}: new update ({len(fresh)} messages)")
+            # watermark = the newest message date (after LLM success OR nothing-relevant — both mean processed)
             latest = max(m[2] for m in fresh)
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                        (f"update_watermark:{pid}", latest))

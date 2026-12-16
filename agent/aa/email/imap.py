@@ -163,10 +163,10 @@ def inbox_summary(identity_id: str | None = None) -> dict:
 
 
 def probe(identity_id: str | None = None) -> dict:
-    """Bukti hidup inbox: login IMAP nyata + hitung pesan di INBOX.
+    """Live inbox proof: a real IMAP login + a count of messages in INBOX.
 
-    Dipakai `aa social detect --live`. Berbeda dari `fetch()` yang menyaring
-    jendela waktu, probe hanya membuktikan kredensial masih diterima server.
+    Used by `aa social detect --live`. Unlike `fetch()`, which filters by
+    time window, probe only proves the server still accepts the credentials.
     """
     c = creds(identity_id)
     if not (c.get("host") and c.get("user") and c.get("password")):
@@ -175,7 +175,7 @@ def probe(identity_id: str | None = None) -> dict:
     try:
         typ, data = con.select("INBOX", readonly=True)
         if typ != "OK":
-            raise Denied(f"INBOX tidak bisa dibuka: {data}")
+            raise Denied(f"INBOX cannot be opened: {data}")
         total = int((data[0] or b"0").decode() or 0) if data else 0
         return {"user": c["user"], "host": c["host"], "messages": total, "ok": True}
     finally:

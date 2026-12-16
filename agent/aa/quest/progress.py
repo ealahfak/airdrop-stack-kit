@@ -1,10 +1,10 @@
-"""Telemetri langkah quest — satu JSONL per run.
+"""Quest step telemetry — one JSONL per run.
 
-Tracker (`hat-exec`) men-tail file ini; kalau AA mati di tengah, baris terakhir tetap
-ada dan operator bisa melihat sampai mana ia sempat. Nol dependensi skema DB.
+The tracker (`hat-exec`) tails this file; if AA dies halfway, the last line is still
+there and the operator can see how far it got. Zero DB-schema dependencies.
 
-Lokasi: $AA_PROGRESS_DIR (default ~/.airdrop-agent/runs) / <run_key> / progress.jsonl
-Bunyi baris: {"seq","ts","phase","verb","label","ok","detail","state"}
+Location: $AA_PROGRESS_DIR (default ~/.airdrop-agent/runs) / <run_key> / progress.jsonl
+Line shape: {"seq","ts","phase","verb","label","ok","detail","state"}
 """
 from __future__ import annotations
 
@@ -16,50 +16,50 @@ from pathlib import Path
 
 HOME = Path(os.path.expanduser("~"))
 def _dir() -> Path:
-    # Dibaca per instance, bukan saat import: tes & proses lain bisa meng-override env
-    # setelah modul dimuat (monkeypatch), dan tracker memakai AA_PROGRESS_DIR sendiri.
+    # Read per instance, not at import time: tests and other processes may override the
+    # env after the module is loaded (monkeypatch), and the tracker uses its own AA_PROGRESS_DIR.
     return Path(os.environ.get("AA_PROGRESS_DIR", str(HOME / ".airdrop-agent" / "runs")))
 
 
 def _disabled() -> bool:
     return os.environ.get("AA_PROGRESS_DISABLE", "") in ("1", "true", "yes")
 
-# Verb → kalimat yang bisa dibaca operator. `{v}` = nilai langkah (dipotong 80 char).
+# Verb → a sentence the operator can read. `{v}` = step value (cut at 80 chars).
 LABELS = {
-    "goto": "membuka {v}",
-    "click": "klik '{v}'",
-    "click_optional": "klik opsional '{v}'",
-    "wallet": "menyambungkan wallet",
-    "switch": "ganti jaringan {v}",
-    "fill": "isi kolom {v}",
-    "form": "isi form",
-    "type": "ketik {v}",
-    "press": "tekan {v}",
-    "select": "pilih {v}",
-    "scroll": "gulir {v}px",
-    "wait": "tunggu {v}s",
-    "sleep_rand": "tunggu {v}s",
-    "assert_text": "pastikan teks '{v}'",
-    "screenshot": "ambil bukti layar",
-    "eval": "periksa kondisi halaman",
-    "faucet": "klaim faucet",
-    "tx": "kirim transaksi",
-    "deploy": "deploy kontrak",
-    "checkin": "check-in harian",
-    "manual": "butuh tangan operator: {v}",
-    "dismiss": "tutup popup",
-    "upload": "unggah berkas",
-    "sign": "tanda tangan",
-    "api": "panggil API",
-    "if_text": "cek teks bersyarat",
-    "back": "kembali ke halaman sebelumnya",
-    "follow": "follow akun",
-    "like": "like postingan",
+    "goto": "opening {v}",
+    "click": "click '{v}'",
+    "click_optional": "optional click '{v}'",
+    "wallet": "connecting wallet",
+    "switch": "switching chain {v}",
+    "fill": "filling field {v}",
+    "form": "filling form",
+    "type": "typing {v}",
+    "press": "pressing {v}",
+    "select": "selecting {v}",
+    "scroll": "scrolling {v}px",
+    "wait": "waiting {v}s",
+    "sleep_rand": "waiting {v}s",
+    "assert_text": "asserting text '{v}'",
+    "screenshot": "capturing screen proof",
+    "eval": "checking page condition",
+    "faucet": "claiming faucet",
+    "tx": "sending transaction",
+    "deploy": "deploying contract",
+    "checkin": "daily check-in",
+    "manual": "needs the operator's hand: {v}",
+    "dismiss": "dismissing popup",
+    "upload": "uploading file",
+    "sign": "signing",
+    "api": "calling API",
+    "if_text": "checking conditional text",
+    "back": "going back to the previous page",
+    "follow": "following account",
+    "like": "liking post",
     "retweet": "repost",
     "post": "posting",
-    "join": "join kanal",
-    "react": "beri reaksi",
-    "add_chain": "tambah jaringan",
+    "join": "joining channel",
+    "react": "reacting",
+    "add_chain": "adding chain",
 }
 
 _SEQ = [0]
@@ -72,7 +72,7 @@ def _s(v) -> str:
 
 
 def label(verb: str, val=None) -> str:
-    tpl = LABELS.get(verb or "", verb or "langkah")
+    tpl = LABELS.get(verb or "", verb or "step")
     if isinstance(val, dict):
         v = val.get("text") or val.get("url") or val.get("selector") or val.get("name") or ""
     else:

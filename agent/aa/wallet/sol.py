@@ -75,14 +75,14 @@ def import_key(identity_id: str, secret: str, label: str | None = None) -> dict:
 
 
 def resolve(identity_id: str, ref: str) -> dict:
-    # Mode WM: wallet Solana yang dipakai ada di custodian wallet-management.
+    # WM mode: the Solana wallet in use lives in the wallet-management custodian.
     if vault.wm_mode():
         from ..browser import wm_bridge
         try:
             addr = wm_bridge.sol_address()
             label = wm_bridge.sol_label()
         except Exception as e:  # noqa: BLE001
-            raise SystemExit(f"mode WM aktif tapi wallet Solana tidak terbaca: {e}") from None
+            raise SystemExit(f"WM mode is active but the Solana wallet cannot be read: {e}") from None
         return {"label": label, "address": addr, "chain": "sol", "kind": "wm",
                 "identity_id": identity_id}
     ws = db.wallets(identity_id, "sol")
@@ -121,9 +121,9 @@ def send(cfg: dict, key: str, to_addr: str, lamports: int, *, memo: str | None =
 
     if pol.blocked(to_addr):
         raise Denied(f"address blocklisted: {to_addr}")
-    # Mode WM: kunci Solana ada di custodian wallet-management. Transaksi
-    # dibangun lokal lalu ditandatangani lewat bridge — jangan jatuh ke vault
-    # aa yang di mode ini memang menolak.
+    # WM mode: the Solana key lives in the wallet-management custodian. The transaction
+    # is built locally then signed via the bridge — never fall through to the aa
+    # vault, which refuses in this mode anyway.
     wm = vault.wm_mode()
     if wm:
         from ..browser import wm_bridge
@@ -133,8 +133,8 @@ def send(cfg: dict, key: str, to_addr: str, lamports: int, *, memo: str | None =
         kp = vault.load_sol(key)
         from_addr = str(kp.pubkey())
     tx, blockhash = _unsigned_transfer(cfg, from_addr, to_addr, lamports, memo)
-    # encoding wajib disebut: tanpa ini RPC mengira string transaksi base58 dan
-    # menolak "invalid base58 encoding" pada karakter base64 seperti 'l'.
+    # the encoding must be explicit: without it the RPC assumes a base58 transaction
+    # string and rejects "invalid base58 encoding" on base64 characters like 'l'.
     sim = rpc(cfg, "simulateTransaction", [base64.b64encode(bytes(tx)).decode(),
                                           {"encoding": "base64", "sigVerify": False,
                                            "replaceRecentBlockhash": True,
@@ -171,11 +171,11 @@ def _wallet_of(identity_id: str, address: str) -> str:
 
 
 def _chain_name(cfg: dict, explicit: str = "") -> str:
-    """Nama chain untuk lookup policy.
+    """Chain name for the policy lookup.
 
-    `cfg` dari chains.sol() TIDAK memuat field "name", jadi fallback lama
-    selalu "solana" (mainnet) — akibatnya tx devnet pun dianggap mainnet dan
-    ditolak allow_mainnet=false. Pemanggil yang tahu nama chain sebenarnya
-    wajib meneruskannya lewat `explicit`.
+    `cfg` from chains.sol() does NOT carry a "name" field, so the old fallback was
+    always "solana" (mainnet) — which made even a devnet tx count as mainnet and
+    get refused by allow_mainnet=false. A caller that knows the real chain name
+    MUST pass it in via `explicit`.
     """
     return explicit or cfg.get("name") or "solana"

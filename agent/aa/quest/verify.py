@@ -199,10 +199,10 @@ async def _read(b) -> dict:
 
 
 async def _overlay_text(b) -> str:
-    """Teks dari dialog/toast yang sedang tampil.
+    """Text from the dialog/toast currently on screen.
 
-    Dipisah karena `body.innerText` kadang tidak memuat isi dialog yang dirender
-    lewat portal (React/Radix memindahkannya ke luar root aplikasi).
+    Split out because `body.innerText` sometimes misses dialog content rendered
+    through a portal (React/Radix move it outside the app root).
     """
     try:
         return await b.page.evaluate(
@@ -313,9 +313,9 @@ async def check(b, q: dict, adapter=None, before: dict | None = None) -> dict:
             # unknown / pending / anything else: no verdict claimed, no verdict given
             return {"state": UNVERIFIED, "reason": reason or f"js status={raw or 'empty'}",
                     "done_markers": [], "blocked_markers": [], "evidence": {"js": val}}
-        # String adalah VERDICT, bukan truthiness. Bug produksi 3 Des: template
-        # mengembalikan 'unknown' (string non-kosong = truthy) lalu dicap verified
-        # padahal halaman sudah about:blank. Hanya kata verdict yang boleh menang.
+        # A string is a VERDICT, not truthiness. Production bug 3 Dec: a template
+        # returned 'unknown' (a non-empty string = truthy) and got stamped verified
+        # while the page was already about:blank. Only verdict words may win.
         if isinstance(val, bool):
             state = VERIFIED if val else UNVERIFIED
         else:
@@ -360,7 +360,7 @@ async def check(b, q: dict, adapter=None, before: dict | None = None) -> dict:
                 "evidence": {"status": status_evidence}}
 
     done_hits = _hits(text, done_m)
-    # A marker that only appears inside a negation ("not completed", "belum selesai")
+    # A marker that only appears inside a negation ("not completed", "not finished")
     # is not evidence of completion — drop it before deciding.
     done_hits = [m for m in done_hits if not _negated(text, m)]
 

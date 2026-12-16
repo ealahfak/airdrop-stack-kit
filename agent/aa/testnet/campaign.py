@@ -44,8 +44,8 @@ async def run(chain: str, identity_id: str, name: str = "daily", *, rounds: int 
     if not acts:
         raise Denied(f"no campaign '{name}' actions for {chain}")
     policy.chain(chain)
-    # Mode WM: label dari bridge, bukan db.wallets() — burner aa sudah
-    # diarsipkan jadi tabel kosong, sementara wallet WM (Executor1) ada.
+    # WM mode: the label comes from the bridge, not db.wallets() — the aa burner is
+    # archived so the table is empty, while the WM wallet (Executor1) exists.
     from .. import vault as _vault
 
     if _vault.wm_mode():

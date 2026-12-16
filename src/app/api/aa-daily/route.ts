@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// Tab AA Daily: kartu ber-ulang (proof_json.repeat.daily) + daftar task project-nya.
-// Satu query kartu, satu query task per kartu — jumlah kartu harian kecil (satuan),
-// jadi N+1 di sini lebih jelas dibaca daripada JOIN yang memecah baris task.
+// AA Daily tab: recurring cards (proof_json.repeat.daily) + their project task lists.
+// One card query, one task query per card — the daily card count is small (single digits),
+// so an N+1 here reads clearer than a JOIN that splits task rows.
 export async function GET() {
   const cards = db
     .prepare(
@@ -30,10 +30,10 @@ export async function GET() {
           .all(c.project_id) as Array<Record<string, unknown>>)
       : [];
     const cd = Number(c.cooldown_h) || 0;
-    // ended_at dua format: ISO ber-offset dan "YYYY-MM-DD HH:MM:SS" (UTC).
+    // ended_at has two shapes: offset ISO and "YYYY-MM-DD HH:MM:SS" (UTC).
     const raw = c.last_done ? String(c.last_done) : "";
     const last = raw ? Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T") + "Z") : 0;
-    // daily_at = jam tetap WIB (bukan interval). Cutoff terakhir yang sudah lewat.
+    // daily_at = a fixed WIB hour (not an interval). The last cutoff already passed.
     let dueAt = last ? last + cd * 3600_000 : 0;
     const at = c.daily_at ? String(c.daily_at) : "";
     if (at) {

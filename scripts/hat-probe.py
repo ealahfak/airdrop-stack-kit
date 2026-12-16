@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""hat-probe — F7a: probe otomatis kartu kandidat (no-agent cron).
+"""hat-probe — F7a: automatic probe of candidate cards (no-agent cron).
 
-Ambil maks 2 kartu S/A new yang belum diprobe + link non-infra →
-aa quest probe (read-only: goto + snapshot) → simpan hasil ke settings
-template_probe:<id> → klasifikasi kasar (form-only/wallet/dead/blocked/ambiguous) →
-notif grup thread 9. Eskalasi ke Hermes agent-mode setelah 2x ambigu.
-Pagar: flag llm_func_probe, maks 2/run, dead = sekali, skip kalau exec_lock aktif.
+Take at most 2 S/A `new` cards not yet probed + a non-infra link →
+aa quest probe (read-only: goto + snapshot) → store the result in settings
+template_probe:<id> → rough classification (form-only/wallet/dead/blocked/ambiguous) →
+group thread 9 notification. Escalate to Hermes agent-mode after 2 ambiguous runs.
+Guards: llm_func_probe flag, max 2/run, dead = once, skip if exec_lock is held.
 """
 import json
 import os
@@ -18,12 +18,12 @@ from datetime import datetime, timezone
 
 DB = os.environ.get("HAT_DB", "./data/airdrop.db")
 AA_BIN = "aa"
-# Default 2/run supaya cron 2 jam tidak pernah menabrak hat-exec. Override
-# HAT_PROBE_MAX untuk reprobe massal setelah classifier diperbaiki.
+# Default 2/run so the 2-hour cron never collides with hat-exec. Override
+# HAT_PROBE_MAX for a mass reprobe after a classifier fix.
 MAX_CARDS = int(os.environ.get("HAT_PROBE_MAX", "2"))
-# Kartu yang WAJIB diprobe ulang walau sudah punya template_probe — dipakai
-# setelah classifier diperbaiki, supaya verdict lama yang salah tidak menetap.
-# Contoh: HAT_PROBE_FORCE=90,42
+# Cards that MUST be re-probed even if they already have a template_probe — used
+# after a classifier fix, so a stale wrong verdict does not stick.
+# Example: HAT_PROBE_FORCE=90,42
 FORCE_IDS = {int(x) for x in os.environ.get("HAT_PROBE_FORCE", "").replace(" ", "").split(",") if x}
 PROBE_TIMEOUT = 120
 INFRA_ROOTS = {"x", "twitter", "t", "telegram", "discord", "github", "medium", "mirror",
@@ -72,20 +72,20 @@ def is_infra(u: str) -> bool:
     return root in INFRA_ROOTS
 
 
-# Tag yang benar-benar bisa diisi user. `fields` dari snapshot aa memuat SEMUA
-# elemen interaktif termasuk <a> — 25 anchor navigasi pernah dihitung sebagai
-# form field, jadi halaman 404 diklasifikasi "form-only" (kasus make.fun #42).
+# Tags a user can actually fill in. `fields` from the aa snapshot holds ALL
+# interactive elements including <a> — 25 navigation anchors were once counted as
+# form fields, so a 404 page was classified "form-only" (make.fun case #42).
 INPUT_TAGS = {"input", "textarea", "select"}
 
-# Form yang isinya cuma SATU kotak email = newsletter/langganan, bukan cara ikut
-# program. Dulu halaman seperti ini dicap "form-only" dan lolos ke antrean ACC.
+# A form holding only ONE email box = newsletter/subscribe, not a way to join the
+# program. Such pages used to be tagged "form-only" and slipped into the ACC queue.
 EMAIL_HINTS = ("email", "e-mail", "surel", "mail")
 NEWSLETTER_HINTS = ("newsletter", "subscribe", "berlangganan", "langganan", "updates",
                     "stay in the loop", "notify me", "kabari", "buletin")
 
 
 def _is_newsletter(probe: dict) -> bool:
-    """True kalau satu-satunya field isian adalah email untuk langganan."""
+    """True if the only fillable field is an email for a subscription."""
     fields = _real_fields(probe)
     if len(fields) != 1:
         return False
@@ -97,22 +97,22 @@ def _is_newsletter(probe: dict) -> bool:
     return any(h in page for h in NEWSLETTER_HINTS)
 
 
-# Halaman yang menyebut wallet tapi TIDAK punya tombol connect = halaman produk
-# wallet (deskripsi fitur), bukan gate koneksi. Kasus nyata: tracsystems.io/tap-wallet
-# ("TAP Wallet - Bitcoin DeFi") dicap wallet-page padahal tidak ada yang bisa diklik.
+# A page that mentions wallet but has NO connect button = a wallet product page
+# (feature description), not a connection gate. Real case: tracsystems.io/tap-wallet
+# ("TAP Wallet - Bitcoin DeFi") tagged wallet-page while nothing was clickable.
 CONNECT_HINTS = ("connect wallet", "connect your wallet", "hubungkan wallet", "connect a wallet",
                  "link wallet", "tautkan wallet", "connect-wallet", "wallet connect")
 
 
 def _has_connect(probe: dict) -> bool:
-    """Ajakan connect wallet yang NYATA.
+    """A REAL wallet-connect invitation.
 
-    Sumber pertama = elemen interaktif (tombol "Connect wallet"). Teks halaman
-    hanya dipakai kalau tidak ada elemen sama sekali: halaman panjang seperti
-    portal GenLayer memuat anchor "Connect wallet" di navbar (25 anchor) sehingga
-    elemennya bukan tombol, sementara halaman produk TAP Wallet menulis
-    "connect your wallet" di paragraf marketing tanpa tombol apa pun. Membaca
-    teks lebih dulu membuat keduanya salah cap. Elemen dulu, teks sebagai cadangan.
+    First source = interactive elements (a "Connect wallet" button). Page text
+    is only used when there are no elements at all: long pages like the
+    GenLayer portal carry a "Connect wallet" anchor in the navbar (25 anchors) so
+    the element is not a button, while the TAP Wallet product page writes
+    "connect your wallet" in a marketing paragraph with no button at all. Reading
+    text first got both of them tagged wrong. Elements first, text as fallback.
     """
     fields = [f for f in (probe.get("fields") or []) if isinstance(f, dict)]
     blob = " ".join(str(f.get("label") or "") + " " + str(f.get("name") or "") for f in fields).lower()
@@ -124,9 +124,9 @@ def _has_connect(probe: dict) -> bool:
     return any(h in text for h in CONNECT_HINTS)
 
 
-# Kotak pencarian bukan form pendaftaran. Halaman beranda make.fun punya satu
-# input `Search make.fun` dan dulu diklasifikasi "form-only" — padahal tidak ada
-# yang bisa diisi untuk ikut program.
+# A search box is not a signup form. The make.fun home page has a single
+# `Search make.fun` input and was once classified "form-only" — though there is
+# nothing to fill in to join the program.
 SEARCH_HINTS = ("search", "cari", "find", "query", "filter")
 
 
@@ -139,7 +139,7 @@ def _is_search(f: dict) -> bool:
 
 
 def _real_fields(probe: dict) -> list[dict]:
-    """Field yang bisa diisi untuk ikut program. Anchor/button/pencarian bukan."""
+    """Fields that can be filled to join the program. Anchors/buttons/search are not."""
     out = []
     for f in probe.get("fields") or []:
         if not isinstance(f, dict):
@@ -151,12 +151,12 @@ def _real_fields(probe: dict) -> list[dict]:
 
 
 def _is_dead(probe: dict) -> bool:
-    """Halaman tidak ada — cek title DULU.
+    """Page does not exist — check the title FIRST.
 
-    Probe make.fun mengembalikan title "Page not found | make.fun" dan text
-    "This page does not exist", tapi `text[:200]` berisi header navigasi
-    ("make.fun / Theme: System / Sign in ...") sehingga cek 404 di 200 char
-    pertama meleset. Title adalah sinyal paling andal.
+    The make.fun probe returns title "Page not found | make.fun" and text
+    "This page does not exist", but `text[:200]` holds the navigation header
+    ("make.fun / Theme: System / Sign in ...") so a 404 check over the first 200
+    chars misses. The title is the most reliable signal.
     """
     title = (probe.get("title") or "").lower()
     text = (probe.get("text") or "").lower()
@@ -171,47 +171,47 @@ def _is_dead(probe: dict) -> bool:
 
 
 def classify(probe: dict) -> str:
-    """Klasifikasi kasar tanpa LLM."""
+    """Rough classification without an LLM."""
     if not probe:
         return "dead"
     cf = probe.get("cf")
     text = (probe.get("text") or "").lower()
     if cf and cf not in ("clear", ""):
         return "cf-blocked"
-    # Snapshot KOSONG (nol elemen, nol teks, nol judul) = probe gagal ambil
-    # halaman, BUKAN halaman mati. Kasus nyata: survey.zohopublic.com.cn
-    # balas HTTP 200 (15 KB) tapi snapshot aa kosong — dulu dicap "dead".
-    # Halaman mati selalu punya judul ("Page not found") atau teks.
+    # An EMPTY snapshot (zero elements, zero text, zero title) = the probe failed to
+    # capture the page, NOT a dead page. Real case: survey.zohopublic.com.cn
+    # returned HTTP 200 (15 KB) but the aa snapshot was empty — once tagged "dead".
+    # A dead page always has a title ("Page not found") or text.
     if not text and not (probe.get("title") or "").strip() and not (probe.get("fields") or []):
         return "ambiguous"
-    # dead SEBELUM cek field: halaman 404 tetap punya anchor navigasi
+    # dead BEFORE the field check: a 404 page still has navigation anchors
     if not text or _is_dead(probe):
         return "dead"
-    # Deteksi wallet memakai SEMUA elemen interaktif: tombol "Connect Wallet"
-    # adalah <button>, bukan field isian — kalau hanya input yang dilihat,
-    # halaman wallet jatuh ke "ambiguous".
-    # Wallet hanya kalau ada AJAKAN connect (elemen dulu, teks cadangan).
-    # Sekadar kata "wallet" di judul halaman produk bukan gate koneksi.
+    # Wallet detection uses ALL interactive elements: a "Connect Wallet" button
+    # is a <button>, not a fillable field — looking only at inputs drops a
+    # wallet page into "ambiguous".
+    # Wallet only when there is a connect INVITATION (elements first, text fallback).
+    # Merely the word "wallet" in a product page title is not a connection gate.
     if _has_connect(probe):
         return "wallet-page"
     fields = _real_fields(probe)
     if fields:
-        # Satu kotak email + kata "subscribe/newsletter" = langganan, bukan program.
+        # One email box + the word "subscribe/newsletter" = a subscription, not a program.
         return "newsletter-only" if _is_newsletter(probe) else "form-only"
     return "ambiguous"
 
 
-# ── Resolver URL infra → URL proyek ─────────────────────────────────────────
-# Kartu dari kanal airdrop sering HANYA memuat link x.com/t.me. `is_infra()`
-# membuang link itu, jadi kartu tersebut tak pernah diprobe dan tak pernah
-# punya jejak apa pun — hilang diam-diam dari pipeline (22 kartu per 30 Nov).
-# Resolver membaca isi postingan itu sendiri (read-only, nol session, nol
-# browser) dan mengambil URL proyek yang disebut di dalamnya.
+# ── infra URL → project URL resolver ────────────────────────────────────────
+# Airdrop-channel cards often carry ONLY an x.com/t.me link. `is_infra()`
+# discards that link, so those cards were never probed and never left any
+# trace — silently lost from the pipeline (22 cards as of 30 Nov).
+# The resolver reads the post body itself (read-only, zero session, zero
+# browser) and takes the project URL mentioned inside it.
 RESOLVE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-# Host yang tidak mungkin jadi tujuan program. Bedanya dengan is_infra():
-# is_infra() memutuskan "boleh diprobe atau tidak", NOISE memutuskan "layak
-# dikembalikan sebagai hasil resolve atau tidak".
+# Hosts that can never be a program destination. The difference from is_infra():
+# is_infra() decides "may this be probed or not", NOISE decides "is it worth
+# returning as a resolve result or not".
 RESOLVE_NOISE = re.compile(
     r"(^|\.)(x|twitter|t|telegram|discord|github|medium|mirror|youtu|youtube|"
     r"opensea|galxe|zealy|layer3|questn|linktr|notion|gitbook|reddit|instagram|"
@@ -245,10 +245,10 @@ def _resolve_clean(urls) -> list:
 
 
 def resolve_infra_url(url: str) -> dict | None:
-    """x.com/<user>/status/<id> atau t.me/<chan>/<msg> → {text, urls, author}.
+    """x.com/<user>/status/<id> or t.me/<chan>/<msg> → {text, urls, author}.
 
-    Balik None kalau bukan URL yang bisa dibaca atau tidak ada URL proyek.
-    Media (pic.x.com / t.co ke /video/1) dibuang: itu lampiran, bukan tujuan.
+    Returns None if it is not a readable URL or no project URL was found.
+    Media (pic.x.com / t.co to /video/1) is dropped: an attachment, not a destination.
     """
     m = re.search(r"(?:x|twitter)\.com/[^/]+/status(?:es)?/(\d+)", url)
     if m:
@@ -270,10 +270,10 @@ def resolve_infra_url(url: str) -> dict | None:
         return {"text": d.get("text") or "", "urls": clean,
                 "author": (d.get("user") or {}).get("screen_name") or "", "via": "x"}
 
-    # Telegram Mini App: t.me/<bot>/<app>?startapp=... atau t.me/<bot>/app
-    # Ini pintu masuk program, tapi BUKAN halaman web — browser probe tidak
-    # bisa membukanya. Dikembalikan sebagai kind khusus supaya kartu tetap
-    # dapat verdict (dulu: dibuang diam-diam, nol jejak).
+    # Telegram Mini App: t.me/<bot>/<app>?startapp=... or t.me/<bot>/app
+    # This is the program's entry door, but NOT a web page — a browser probe
+    # cannot open it. Returned as a special kind so the card still
+    # gets a verdict (previously: silently dropped, zero trace).
     if re.match(r"https?://t\.me/[A-Za-z0-9_]+/(?:[A-Za-z0-9_]+\?startapp=|[A-Za-z0-9_]*app\b)", url):
         return {"text": "", "urls": [], "author": "", "via": "t.me", "kind": "mini-app"}
 
@@ -298,7 +298,7 @@ def resolve_infra_url(url: str) -> dict | None:
 
 
 def resolve_card_urls(links: list) -> tuple:
-    """Cari URL proyek dari link infra kartu. Balik (url, meta) atau ("", None)."""
+    """Find a project URL from the card's infra links. Returns (url, meta) or ("", None)."""
     for u in links:
         if not isinstance(u, str) or not u.startswith("http") or not is_infra(u):
             continue
@@ -306,7 +306,7 @@ def resolve_card_urls(links: list) -> tuple:
         if got and got.get("urls"):
             return got["urls"][0], got
         if got and got.get("kind"):
-            return "", got  # mis. mini-app: ada tujuan, tapi bukan halaman web
+            return "", got  # e.g. mini-app: there is a destination, but not a web page
     return "", None
 
 
@@ -318,13 +318,13 @@ def probe_card(card_id: int, url: str) -> dict:
         out = r.stdout
     except subprocess.TimeoutExpired:
         return {}
-    # P1-9: dulu cari persis '{\n  "ok"' (indent 2 spasi) — envelope aa berubah
-    # indentasi = probe buta permanen. Sekarang: coba tiap '{' di awal baris, dari belakang.
+    # P1-9: it used to look for exactly '{\n  "ok"' (2-space indent) — an aa envelope
+    # indent change = permanently blind probe. Now: try every '{' at line start, from the end.
     dec = json.JSONDecoder()
     for i in range(len(out) - 1, -1, -1):
         if out[i] == "{" and (i == 0 or out[i - 1] == "\n"):
             try:
-                d, _ = dec.raw_decode(out[i:])  # abaikan ekor setelah objek
+                d, _ = dec.raw_decode(out[i:])  # ignore anything after the object
             except ValueError:
                 continue
             if isinstance(d, dict) and "ok" in d:
@@ -340,7 +340,7 @@ def main() -> int:
             return 0
         if setting(db, "llm_func_probe", "0") != "1":
             return 0
-        # anti-tabrakan dgn hat-exec — eksekusi sedang jalan = skip run ini
+        # anti-collision with hat-exec — an execution is running = skip this run
         lock = float(setting(db, "exec_lock", "0") or 0)
         if lock and (db_locked_recently(lock)):
             return 0
@@ -350,17 +350,17 @@ def main() -> int:
             "WHERE tier IN ('S','A') AND status='new' "
             "AND (llm_evaluated IS NULL OR llm_evaluated != 'rejected')").fetchall()
         cands = []
-        pending = []  # tujuan ada tapi tidak bisa diprobe (mini-app / bot-only)
-        reprobed = []  # verdict lama dibuang karena link kartu berubah
+        pending = []  # destination exists but cannot be probed (mini-app / bot-only)
+        reprobed = []  # old verdict discarded because the card links changed
         for cid, name, lj in rows:
             forced = cid in FORCE_IDS
             links = json.loads(lj or "[]")
             good = [u for u in links if isinstance(u, str) and u.startswith("http") and not is_infra(u)]
             if not forced and (setting(db, f"template_probe:{cid}") or setting(db, f"probe_escalate:{cid}")):
-                # Verdict `no-target`/`mini-app` lahir dari KEADAAN LINK saat itu,
-                # bukan dari halaman. Kalau kartu belakangan dapat link proyek
-                # nyata (rescore/merge/edit), verdict lama bukan lagi alasan
-                # melewatinya — tanpa ini kartu terkunci selamanya.
+                # The `no-target`/`mini-app` verdict was born from the LINK STATE at
+                # that moment, not from the page. If the card later gets a real
+                # project link (rescore/merge/edit), the old verdict is no longer a
+                # reason to skip it — without this the card is locked forever.
                 stale = False
                 if good:
                     try:
@@ -369,30 +369,30 @@ def main() -> int:
                         prev = {}
                     stale = prev.get("verdict") in ("no-target", "mini-app")
                 if not stale:
-                    continue  # sudah diprobe / sudah dieskalasi — jangan loop tiap run
-                reprobed.append(f"♻️ {name}: verdict lama (no-target/mini-app) dibuang — kartu sudah punya link nyata")
+                    continue  # already probed / already escalated — do not loop every run
+                reprobed.append(f"♻️ {name}: old verdict (no-target/mini-app) dropped — the card now has a real link")
             resolved_from = None
             unresolved = None
             if not good:
-                # Kartu ber-link infra saja (x.com/t.me) tidak pernah diprobe
-                # dan tidak meninggalkan jejak apa pun. Baca isi postingannya,
-                # ambil URL proyek yang disebut di dalamnya.
+                # A card with only infra links (x.com/t.me) was never probed
+                # and left no trace at all. Read the post body,
+                # take the project URL mentioned inside it.
                 url, meta = resolve_card_urls(links)
                 if url:
                     good = [url]
                     resolved_from = meta
                 elif meta and meta.get("kind") == "mini-app":
-                    # Tujuan ada, tapi pintunya Mini App Telegram — bukan halaman
-                    # web. Tanpa cabang ini kartu hilang tanpa verdict.
+                    # A destination exists, but the door is a Telegram Mini App — not a
+                    # web page. Without this branch the card vanishes with no verdict.
                     unresolved = "mini-app"
                 elif forced:
-                    # Reprope paksa: kartu yang URL-nya semuanya infra tetap boleh
-                    # dicek (mis. halaman koleksi OpenSea) — ambil link pertama apa pun.
+                    # Forced reprobe: a card whose URLs are all infra may still be
+                    # checked (e.g. an OpenSea collection page) — take the first link.
                     good = [u for u in links if isinstance(u, str) and u.startswith("http")]
                 else:
-                    # Postingan terbaca tapi tidak menyebut URL proyek sama sekali
-                    # (pengumuman / media saja). Dulu kartu ini hilang tanpa jejak;
-                    # sekarang dapat verdict jujur "no-target".
+                    # Post read successfully but it mentions no project URL at all
+                    # (announcement / media only). Such cards used to vanish silently;
+                    # now they get an honest "no-target" verdict.
                     unresolved = "no-target"
             if good:
                 cands.append((cid, name, good[0], resolved_from))
@@ -403,7 +403,7 @@ def main() -> int:
 
         results = []
         for cid, name, url, resolved_from in cands[:MAX_CARDS]:
-            # eskalasi: hitung probe sebelumnya
+            # escalation: count previous probes
             prev = setting(db, f"probe_count:{cid}", "0")
             n_prev = int(prev or 0)
             data = probe_card(cid, url)
@@ -411,29 +411,29 @@ def main() -> int:
             n_new = n_prev + 1
             record = {"verdict": verdict, "probed_at": now_iso(), "url": url,
                       "title": (data.get("title") or "")[:80],
-                      # `fields` = field yang BISA DIISI (bukan 25 anchor navbar).
-                      # Angka mentah disimpan terpisah supaya tidak menyesatkan.
+                      # `fields` = FILLABLE fields (not 25 navbar anchors).
+                      # The raw number is stored separately so it does not mislead.
                       "fields": len(_real_fields(data)),
                       "elements": len(data.get("fields") or []),
                       "cf": data.get("cf"), "n_probe": n_new,
                       "screenshot": (data.get("screenshot") or "").split("/")[-1]}
             if resolved_from:
-                # Jejak: URL ini hasil resolve dari postingan, bukan link asli
-                # kartu. Tanpa ini, verdict terlihat seolah diprobe dari link kartu.
+                # Trace: this URL was resolved from the post, not the card's original
+                # link. Without this, the verdict looks like it was probed from the card link.
                 record["resolved_from"] = {"via": resolved_from.get("via"),
                                            "author": resolved_from.get("author"),
                                            "text": (resolved_from.get("text") or "")[:200]}
-            # eskalasi kalau 2x ambigu
+            # escalate after 2 ambiguous results
             if verdict == "ambiguous" and n_new >= 2:
                 record["escalated"] = True
                 db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                            (f"probe_escalate:{cid}", json.dumps(record)))
-                # Satu kartu = satu verdict. Tanpa hapus ini, template_probe lama
-                # (mis. wallet-page) tetap terbaca UI padahal kartu sudah dieskalasi
-                # — kartu #90 sempat punya dua state sekaligus.
+                # One card = one verdict. Without this delete, the old template_probe
+                # (e.g. wallet-page) is still read by the UI while the card is escalated
+                # — card #90 once held two states at the same time.
                 db.execute("DELETE FROM settings WHERE key=?", (f"template_probe:{cid}",))
-                send_tg(f"🧩 <b>{name}</b> susah di-mapping otomatis (2x probe ambigu) — "
-                        f"minta bantuan Hermes agent untuk peta template. Kartu #{cid}.")
+                send_tg(f"🧩 <b>{name}</b> hard to map automatically (2 ambiguous probes) — "
+                        f"ask the Hermes agent for a template map. Card #{cid}.")
             else:
                 db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                            (f"template_probe:{cid}", json.dumps(record)))
@@ -441,13 +441,13 @@ def main() -> int:
             db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                        (f"probe_count:{cid}", str(n_new)))
             db.commit()
-            results.append(f"🔍 {name}: {verdict}" + (" (eskalasi → Hermes)" if record.get("escalated") else ""))
+            results.append(f"🔍 {name}: {verdict}" + (" (escalated → Hermes)" if record.get("escalated") else ""))
 
         for cid, name, kind in pending:
             prev = setting(db, f"probe_count:{cid}", "0")
-            note = ("tujuan program hanya bisa dibuka lewat Mini App/bot Telegram — "
-                    "bukan halaman web, tidak bisa diprobe headless") if kind == "mini-app" else \
-                   ("postingan sumber tidak menyebut URL proyek — tidak ada halaman untuk diprobe")
+            note = ("the program destination opens only through a Telegram Mini App/bot — "
+                    "not a web page, cannot be probed headless") if kind == "mini-app" else \
+                   ("the source post mentions no project URL — there is no page to probe")
             record = {"verdict": kind, "probed_at": now_iso(), "url": "",
                       "title": "", "fields": 0, "elements": 0, "cf": None,
                       "n_probe": int(prev or 0) + 1, "note": note}
@@ -457,7 +457,7 @@ def main() -> int:
                        (f"probe_count:{cid}", str(record["n_probe"])))
             db.commit()
             results.append(f"📱 {name}: {kind}" if kind == "mini-app"
-                           else f"🔗 {name}: {kind} (postingan tanpa URL proyek)")
+                           else f"🔗 {name}: {kind} (post without a project URL)")
 
         results = reprobed + results
 

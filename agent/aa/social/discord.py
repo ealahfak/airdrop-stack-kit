@@ -126,13 +126,13 @@ PROBE_JS = r"""(() => {
 
 
 async def probe(identity_id: str, *, headless: bool | None = None) -> dict:
-    """Bukti login Discord dari halaman nyata (UI 2026 tidak lagi menyimpan token
-    di localStorage — `TOKEN_JS` lama selalu mengembalikan null, dan itu yang
-    membuat `aa dc status` melaporkan 'no Discord token' padahal sesi hidup).
+    """Discord login proof from the real page (the 2026 UI no longer keeps a token
+    in localStorage — the old `TOKEN_JS` always returned null, and that is what
+    made `aa dc status` report 'no Discord token' while the session was alive).
 
-    Profil browser: `profile="x"` = profil `main` milik identity (tempat sesi
-    Discord benar-benar tersimpan, 205 cookie). `profile="discord"` adalah profil
-    terpisah yang kosong — memakainya membuat probe selalu logged_out.
+    Browser profile: `profile="x"` = the identity's `main` profile (where the
+    Discord session actually lives, 205 cookies). `profile="discord"` is a separate
+    empty profile — using it made the probe always logged_out.
     """
     from ..browser.engine import Browser
 
@@ -141,7 +141,7 @@ async def probe(identity_id: str, *, headless: bool | None = None) -> dict:
         await b.human_wait(3.5, 6.0)
         info = await b.page.evaluate(PROBE_JS)
         logged = bool(info.get("guildNav") and not info.get("loginForm"))
-        # token masih dicoba (kalau suatu saat UI mengembalikan cara lama)
+        # the token is still tried (in case the UI ever brings the old way back)
         tok = None
         try:
             tok = await b.page.evaluate(TOKEN_JS)
@@ -156,7 +156,7 @@ async def probe(identity_id: str, *, headless: bool | None = None) -> dict:
 
 
 def status(identity_id: str) -> dict:
-    """Status Discord: token vault dulu; kalau tidak ada/401, buktikan lewat browser."""
+    """Discord status: try the vault token first; if absent/401, prove it through the browser."""
     try:
         me = whoami(identity_id)
         return {"ok": True, "user": f"{me.get('username')}#{me.get('discriminator')}",
@@ -171,10 +171,10 @@ def status(identity_id: str) -> dict:
     except RuntimeError:
         pass
     else:
-        # Sudah di dalam event loop: asyncio.run() akan meledak. Serahkan ke
-        # pemanggil async (session._probe_one / detect_live).
+        # Already inside an event loop: asyncio.run() would blow up. Hand it to the
+        # async caller (session._probe_one / detect_live).
         return {"ok": False, "error": api_err, "via": "api",
-                "note": "dipanggil dari event loop — pakai await discord.probe(...)"}
+                "note": "called from an event loop — use await discord.probe(...)"}
 
     try:
         live = asyncio.run(probe(identity_id))
@@ -182,7 +182,7 @@ def status(identity_id: str) -> dict:
         return {"ok": False, "error": api_err, "probe_error": f"{type(e).__name__}: {str(e)[:100]}"}
     if live.get("state") == "ok":
         return {"ok": True, "user": live.get("handle"), "via": "browser",
-                "note": "sesi browser hidup; token API tidak tersedia (UI 2026)"}
+                "note": "browser session is alive; no API token available (2026 UI)"}
     return {"ok": False, "error": api_err, "via": "browser", "url": live.get("url")}
 
 

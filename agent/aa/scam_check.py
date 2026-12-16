@@ -176,9 +176,9 @@ def is_ok(verdict: str) -> bool:
 def new_domain_auto_allowed(host: str) -> bool:
     if not (config.policy().get("auto_allowlist_domains", True)):
         return False
-    # deep=True wajib: umur domain adalah sinyal terkuat untuk drainer, dan
-    # shallow check tidak melihatnya. Tanpa ini fungsi ini bisa meloloskan
-    # domain yang baru didaftarkan kemarin.
+    # deep=True is mandatory: domain age is the strongest drainer signal, and a
+    # shallow check does not see it. Without it this function could wave through
+    # a domain registered only yesterday.
     return check_url("https://" + host, deep=True)["verdict"] == "ok"
 
 

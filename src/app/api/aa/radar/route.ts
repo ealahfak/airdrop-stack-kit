@@ -6,10 +6,10 @@ import { AA_HOME, AA_BIN, AA_STATE_DB } from "@/lib/aaHome";
 
 const execFileP = promisify(execFile);
 
-// F2 — jalankan `aa radar scan` (on-demand) lalu sinkron hasil radar aa ke
-// kartu opportunities source='radar' + jembatan aa_sync. Nol sekret di output.
+// F2 — run `aa radar scan` (on-demand) then sync the aa radar result into
+// opportunities cards with source='radar' + the aa_sync bridge. No secrets in the output.
 export async function POST() {
-  // 1) jalankan radar scan aa (identity Executor1 — id-default)
+  // 1) run the aa radar scan (identity Executor1 — the default id)
   let scan: { stored?: number; queued?: any[]; rejected?: number } | null = null;
   let scanErr: string | null = null;
   try {
@@ -20,27 +20,27 @@ export async function POST() {
     try {
       const j = JSON.parse(stdout);
       scan = j.data ?? null;
-      scanErr = stderr ? String(stderr).split("\n").filter(Boolean).length + " baris warn (stderr)" : null;
+      scanErr = stderr ? String(stderr).split("\n").filter(Boolean).length + " warning lines (stderr)" : null;
     } catch {
       scanErr = (stdout || stderr || "no stdout").toString().slice(0, 300);
     }
   } catch (e: any) {
-    // coba parse stdout walau exit != 0 — radar sering exit 0 walau ada warn kanal
+    // try to parse stdout even when exit != 0 — the radar often exits 0 despite channel warnings
     let stdout = "";
     try { stdout = (e.stdout || "").toString(); } catch {}
     if (stdout) {
       try {
         const j = JSON.parse(stdout);
         scan = j.data ?? null;
-      } catch { /* bukan JSON */ }
+      } catch { /* not JSON */ }
     }
-    scanErr = (e.stderr || e.stdout || e.message || "radar gagal").toString().slice(0, 300);
+    scanErr = (e.stderr || e.stdout || e.message || "radar failed").toString().slice(0, 300);
   }
   if (!scan) {
-    return NextResponse.json({ ok: false, error: scanErr ?? "radar gagal", phase: "scan" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: scanErr ?? "radar failed", phase: "scan" }, { status: 500 });
   }
 
-  // 2) baca radar_items aa (read-only) — source of truth radar
+  // 2) read aa radar_items (read-only) — the radar source of truth
   let radarItems: any[] = [];
   try {
     const db = new (await import("better-sqlite3").then((m) => m.default))(
@@ -55,12 +55,12 @@ export async function POST() {
       db.close();
     }
   } catch (e: any) {
-    return NextResponse.json({ ok: false, error: `baca radar_items: ${e.message}`, phase: "read", scan }, { status: 500 });
+    return NextResponse.json({ ok: false, error: `read radar_items: ${e.message}`, phase: "read", scan }, { status: 500 });
   }
 
-  // 2.5) peta url → quest_id radar (aa quests; quest dibuat saat scan oleh
-  // create_quest: id = `radar-<slug>-<hash6>`). aa_sync.aa_quest_id WAJIB
-  // quest_id, BUKAN url — F5 sync (aa-sync-runs.py) mencocokkan run.quest_id.
+  // 2.5) url → radar quest_id map (aa quests; the quest is created during the scan by
+  // create_quest: id = `radar-<slug>-<hash6>`). aa_sync.aa_quest_id MUST
+  // the quest_id, NOT the url — F5 sync (aa-sync-runs.py) matches on run.quest_id.
   const urlToQuest: Map<string, string> = new Map();
   try {
     const db = new (await import("better-sqlite3").then((m) => m.default))(
@@ -73,13 +73,13 @@ export async function POST() {
     } finally {
       db.close();
     }
-  } catch { /* nol quest radar belum → mapping kosong, aman */ }
+  } catch { /* no radar quest yet → empty map, safe */ }
 
-  // 3) sinkron menjadi kartu opportunities source='radar' (dedup by url → aa_sync)
-  // Parkir-ACC (P5, 7 Des): auto_autoapprove=ON (default, aman) → kartu auto parkir
-  // status='new' (operator ACC dulu via 🚀 Auto → validasi). OFF → 'acc' langsung
-  // (setelah AA dianggap aman). Ini satu-satunya jalur pembuat kartu auto → gerbang
-  // parkir ditaruh DI SINI, konsisten dgn rancangan (alur #4: "parkir sampai di-ACC").
+  // 3) sync into opportunities cards with source='radar' (dedup by url → aa_sync)
+  // Park-ACC (P5, 7 Dec): auto_autoapprove=ON (default, safe) → auto-created cards park
+  // at status='new' (the operator ACCs first via 🚀 Auto → validation). OFF → straight to 'acc'
+  // (once AA is considered safe). This is the only auto card-creating path → the gate
+  // parking happens HERE, consistent with the design (flow #4: "park until ACC-ed").
   let autoApprove = true;
   try {
     autoApprove = (db.prepare("SELECT value FROM settings WHERE key='auto_autoapprove'").get() as { value?: string } | undefined)?.value !== "0";
@@ -88,9 +88,9 @@ export async function POST() {
   const now = new Date().toISOString();
   for (const it of radarItems) {
     if (!it.url) continue;
-    // kunci jembatan = quest_id radar; fallback url kalau quest belum lahir
+    // bridge key = radar quest_id; falls back to url when the quest does not exist yet
     const questId = urlToQuest.get(it.url) ?? it.url;
-    // sudah pernah (aa_sync / opportunities) → skip
+    // already seen (aa_sync / opportunities) → skip
     const linked = db.prepare("SELECT opp_id FROM aa_sync WHERE aa_quest_id=?").get(questId) as
       | { opp_id: number }
       | undefined;

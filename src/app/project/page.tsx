@@ -16,7 +16,7 @@ interface Project {
   tasks: Task[]; done_ratio: string; done_pct: number; all_done: boolean;
   active_days?: string[]; streak?: number; bucket?: string;
 }
-// Jejak "apa yang dipakai/diisi" — dibentuk server (/api/projects/detail).
+// Record of "what was used/filled in" — built by the server (/api/projects/detail).
 interface EvRun { id: string; at: string | null; status: string; verdict: string | null; reason: string | null; steps: number; template: string | null }
 interface EvStep { seq: number; verb: string | null; label: string | null; ok: number | null; detail: string | null; note?: string }
 interface Evidence {
@@ -31,7 +31,7 @@ interface Evidence {
   proof: { file: string | null; verdict: string | null; text: string | null } | null;
 }
 const CATS_LIST = ["airdrop", "testnet", "mainnet", "quest", "node", "nft", "waitlist", "bounty", "social", "other"];
-const BUCKET_LABEL: Record<string, string> = { harian: "⏱ daily", sekali: "1× sekali", fase: "🧭 fase", selesai: "✓ selesai", arsip: "📦 arsip" };
+const BUCKET_LABEL: Record<string, string> = { harian: "⏱ daily", sekali: "1× once", fase: "🧭 phase", selesai: "✓ done", arsip: "📦 archive" };
 const short = (v: string, n = 6) => (v.length > n * 2 + 1 ? `${v.slice(0, n)}…${v.slice(-4)}` : v);
 interface QuestSet { day: string; quests_json: string; source: string | null; fetched_at: string; quests: Array<Record<string, unknown>> }
 interface CronTask extends Task { auto_today?: number | null }
@@ -74,12 +74,12 @@ export default function ProjectDetail() {
     return true;
   };
 
-  if (notFound) return <div className="min-h-dvh bg-base p-6 text-ink"><p className="text-sm text-dim">Project nggak ada. <a href="/" className="text-link">← balik</a></p></div>;
+  if (notFound) return <div className="min-h-dvh bg-base p-6 text-ink"><p className="text-sm text-dim">Project not found. <a href="/" className="text-link">← back</a></p></div>;
   if (!p) return <div className="min-h-dvh bg-base p-6 text-dim text-sm">memuat…</div>;
   const today = todayWIB();
 
   let enr: Enrichment | null = null;
-  try { enr = JSON.parse(p.enrichment ?? "null") as Enrichment; } catch { /* kosong */ }
+  try { enr = JSON.parse(p.enrichment ?? "null") as Enrichment; } catch { /* empty */ }
 
   // split misi (once) vs rutin (daily) — port v1 poin 3
   const onceTasks = p.tasks.filter((t) => t.freq === "once");
@@ -112,7 +112,7 @@ export default function ProjectDetail() {
           <h1 className="flex-1 truncate text-[15px] font-semibold">{p.name}</h1>
           <span className="font-mono text-[10px] uppercase text-dim">{p.category}</span>
         </div>
-        {/* tab detail: Checklist | Cron (N cron) — task cron pindah ke sini */}
+        {/* detail tabs: Checklist | Cron (N cron) — cron tasks moved here */}
         {cronTasks.length > 0 && (
           <div className="mx-auto mt-1 flex max-w-xl gap-1 px-4">
             {(["checklist", "cron"] as const).map((t) => (
@@ -127,7 +127,7 @@ export default function ProjectDetail() {
 
       <main className="mx-auto max-w-xl space-y-4 px-4 py-4 pb-28">
         {dTab === "cron" ? (
-          /* ═══ TAB CRON — realita cron project ini ═══ */
+          /* ═══ CRON TAB — the actual cron state of this project ═══ */
           <>
             <section className="enter rounded-xl border border-line bg-panel p-4">
               <h2 className="mb-2 text-sm font-semibold">Cron tasks ({cronTasks.length})</h2>
@@ -147,7 +147,7 @@ export default function ProjectDetail() {
               <h2 className="mb-2 text-sm font-semibold">Log status (30 terakhir)</h2>
               <p className="mb-2 text-xs text-dim">✅ ok = diam · ❌ fail = merah + notif di kartu sampai ok berikutnya.</p>
               <ul className="space-y-1">
-                {cronEvents.length === 0 && <li className="text-xs text-dim">Belum ada event — log cron muncul setelah runner kirim status (ok/fail).</li>}
+                {cronEvents.length === 0 && <li className="text-xs text-dim">No events yet — cron logs appear once the runner sends a status (ok/fail).</li>}
                 {cronEvents.map((e, i) => (
                   <li key={i} className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-xs">
                     <span className={e.status === "ok" ? "text-moss" : "text-alert"}>{e.status === "ok" ? "✅" : "❌"}</span>
@@ -171,15 +171,15 @@ export default function ProjectDetail() {
             {p.done_ratio} hari ini · status: {p.status}
             {Number(p.streak) > 0 && <span className="ml-1.5 font-bold text-warn">×{p.streak}h</span>}
           </p>
-          {/* Label kartu = bucket + jenis; "daily testnet" = dua chip ini sekaligus.
-              Jenis bisa dipindah dari sini (mis. ke airdrop) — kosakata dibatasi server. */}
+          {/* Card label = bucket + type; "daily testnet" = these two chips at once.
+              The type can be changed here (e.g. to airdrop) — the vocabulary is limited by the server. */}
           <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider">
             <span aria-hidden>🏷</span>
             <span className="rounded border border-signal/40 bg-signal/10 px-1.5 py-0.5 text-signal">
               {BUCKET_LABEL[p.bucket ?? ""] ?? p.bucket ?? "—"}
             </span>
             <span className="rounded border border-line bg-base px-1.5 py-0.5 text-dim">{p.category || "other"}</span>
-            <select value={p.category || "other"} aria-label="ubah jenis"
+            <select value={p.category || "other"} aria-label="change type"
               onChange={async (e) => {
                 const v = e.target.value;
                 if (!(await post("/api/projects", { id: p.id, action: "category", text: v }))) return;
@@ -199,20 +199,20 @@ export default function ProjectDetail() {
           </section>
         )}
 
-        {/* ═══ Hasil & data yang dipakai (10 Des) ═══
-            Sumber: exec_runs/exec_steps (tracker) + identities/socials/emails/
-            checkins/spend (DB airdrop-agent). Dulu semua ini tak pernah tampil,
-            operator harus buka folder workspace / DB manual. */}
+        {/* ═══ Results & data used (10 Dec) ═══
+            Source: exec_runs/exec_steps (tracker) + identities/socials/emails/
+            checkins/spend (airdrop-agent DB). None of this used to show,
+            the operator had to open the workspace folder / DB by hand. */}
         {ev && (
           <section className="enter rounded-xl border border-line bg-panel p-4">
-            <h2 className="mb-2 text-sm font-semibold">🧾 Hasil &amp; data yang dipakai</h2>
+            <h2 className="mb-2 text-sm font-semibold">🧾 Results &amp; data used</h2>
             <div className="space-y-1.5 text-xs">
               <p><span className="text-dim">Identitas </span><span className="font-mono">{ev.identity}</span></p>
               {ev.evm && (
                 <p className="flex flex-wrap items-center gap-1.5">
                   <span className="text-dim">Wallet</span>
                   <span className="font-mono" title={ev.evm}>{short(ev.evm, 8)}</span>
-                  <button onClick={() => navigator.clipboard.writeText(ev.evm ?? "").then(() => alert("alamat dicopy"))}
+                  <button onClick={() => navigator.clipboard.writeText(ev.evm ?? "").then(() => alert("address copied"))}
                     className="text-[10px] text-link">copy</button>
                 </p>
               )}
@@ -284,7 +284,7 @@ export default function ProjectDetail() {
           </section>
         )}
 
-        {/* info project dari enrichment (port v1 D2) — sembunyi kalau LLM jujur kosong semua */}
+        {/* project info from enrichment (v1 port D2) — hidden when the LLM honestly returned all empty */}
         {enr && Object.values(enr).some((v) => v && v.trim()) && (
           <section className="enter rounded-xl border border-line bg-panel p-4">
             <h2 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-dim">Info project (riset LLM — verifikasi sendiri)</h2>
@@ -294,20 +294,20 @@ export default function ProjectDetail() {
               {enr.investor && <><span className="text-dim">Investor</span><span>{enr.investor}</span></>}
               {enr.tge_hint && <><span className="text-dim">TGE hint</span><span>{enr.tge_hint}</span></>}
               {enr.tokenomics && <><span className="text-dim">Tokenomics</span><span className="min-w-0 break-words">{enr.tokenomics}</span></>}
-              {p.url && <><span className="text-dim">Cek X</span><a className="text-link hover:underline" href={`https://x.com/search?q=${encodeURIComponent(`"${p.name}" funding raised`)}&f=live`} target="_blank" rel="noreferrer">verifikasi klaim ↗</a></>}
+              {p.url && <><span className="text-dim">Check X</span><a className="text-link hover:underline" href={`https://x.com/search?q=${encodeURIComponent(`"${p.name}" funding raised`)}&f=live`} target="_blank" rel="noreferrer">verifikasi klaim ↗</a></>}
             </div>
           </section>
         )}
 
-        {/* quest rotasi (port v1 + permintaan operator: RIWAYAT MENUMPUK + tap 🔽🔼) */}
+        {/* rotating quests (v1 port + operator request: STACKED HISTORY + 🔽🔼 taps) */}
         {questSets.length > 0 && (
           <section className="enter rounded-xl border border-line bg-panel p-4">
             <h2 className="mb-1 text-sm font-semibold">Quest rotasi</h2>
-            <p className="mb-3 text-xs text-dim">Quest asli dari server (verbatim). Riwayat menumpuk — tap 🔽 buat buka, 🔼 tutup.</p>
+            <p className="mb-3 text-xs text-dim">Original quests from the server (verbatim). History stacks up — tap 🔽 to open, 🔼 to close.</p>
             <ul className="space-y-1.5">
               {questSets.map((qs, idx) => {
                 const doneN = qs.quests.filter((q) => q.done).length;
-                const open = openDays.has(qs.day) || idx === 0; // hari ini terbuka default
+                const open = openDays.has(qs.day) || idx === 0; // today is expanded by default
                 return (
                   <li key={qs.day} className="rounded-lg border border-line bg-base">
                     <button onClick={() => setOpenDays((s) => {
@@ -335,7 +335,7 @@ export default function ProjectDetail() {
           </section>
         )}
 
-        {/* misi sekali-kerjain (port v1 D3) */}
+        {/* one-off missions (v1 port D3) */}
         {onceTasks.length > 0 && (
           <section className="enter rounded-xl border border-line bg-panel p-4">
             <h2 className="mb-2 text-sm font-semibold">Misi <span className="text-xs text-dim">({doneOnce}/{onceTasks.length})</span></h2>
@@ -351,7 +351,7 @@ export default function ProjectDetail() {
           <h2 className="mb-2 text-sm font-semibold">Rutin {dailyTasks.length > 0 && <span className="text-xs text-dim">({p.done_ratio} hari ini)</span>}</h2>
           <ul className="space-y-1.5">
             {dailyTasks.map((t) => taskRow(t))}
-            {p.tasks.length === 0 && <li className="text-xs text-dim">Belum ada task.</li>}
+            {p.tasks.length === 0 && <li className="text-xs text-dim">No tasks yet.</li>}
           </ul>
           {taskDraft ? (
             <div className="mt-2 flex gap-2">
@@ -362,10 +362,10 @@ export default function ProjectDetail() {
                     if (await post("/api/projects", { project_id: p.id, title: taskDraft.title, freq: taskDraft.freq })) { setTaskDraft(null); load(); }
                   }
                 }}
-                placeholder="Task — Enter simpan"
+                placeholder="Task — Enter saves"
                 className="flex-1 rounded-lg border border-line bg-base px-3 py-1.5 text-sm outline-none focus:border-signal/60" />
               <select value={taskDraft.freq} onChange={(e) => setTaskDraft({ ...taskDraft, freq: e.target.value })} className="rounded-lg border border-line bg-panel px-2 text-xs">
-                <option value="daily">harian</option><option value="weekly">mingguan</option><option value="once">sekali</option>
+                <option value="daily">daily</option><option value="weekly">weekly</option><option value="once">once</option>
               </select>
             </div>
           ) : (
@@ -376,20 +376,20 @@ export default function ProjectDetail() {
         {/* notes bebas */}
         <section className="enter rounded-xl border border-line bg-panel p-4">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Catatan</h2>
+            <h2 className="text-sm font-semibold">Notes</h2>
             {notesDirty && (
               <button onClick={async () => { if (await post("/api/projects", { id: p.id, action: "notes", text: notes })) { setNotesDirty(false); } }}
-                className="rounded-lg bg-signal px-3 py-1 text-[11px] font-semibold text-base active:scale-95">Simpan</button>
+                className="rounded-lg bg-signal px-3 py-1 text-[11px] font-semibold text-base active:scale-95">Save</button>
             )}
           </div>
           <textarea value={notes} onChange={(e) => { setNotes(e.target.value); setNotesDirty(true); }} rows={5}
-            placeholder="Strategi, alamat wallet yang dipakai, doggy detail…"
+            placeholder="Strategy, wallet addresses used, fine detail…"
             className="w-full resize-none rounded-lg border border-line bg-base px-3 py-2 text-sm outline-none focus:border-signal/60" />
         </section>
 
         {/* aksi */}
         <section className="enter flex gap-2">
-          <button onClick={async () => { if (await post("/api/projects", { id: p.id, action: "done" })) router.push("/"); }} className="flex-1 rounded-lg bg-moss py-2 text-sm font-semibold text-base active:scale-95">Tandai selesai</button>
+          <button onClick={async () => { if (await post("/api/projects", { id: p.id, action: "done" })) router.push("/"); }} className="flex-1 rounded-lg bg-moss py-2 text-sm font-semibold text-base active:scale-95">Mark done</button>
           <button onClick={async () => { if (await post("/api/projects", { id: p.id, action: "arsip" })) router.push("/"); }} className="flex-1 rounded-lg border border-line py-2 text-sm text-dim active:scale-95">Arsipkan</button>
         </section>
         </>

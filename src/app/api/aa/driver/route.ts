@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 
-// F2 — pilih SATU driver sumber kartu (anti double-scan, keputusan 0b #3/#6).
+// F2 — pick ONE card-source driver (anti double-scan, decision 0b #3/#6).
 // gate_scanner = poll+screen existing (monitored_chat).
 // radar = aa radar scan (radar_sources termasuk chat tracker).
-// Setting `driver` = SUMBER driver yang dipakai mode auto. Poll (& cron radar)
-// baca setting ini: kalau radar, poll TIDAK screen chat yang ada di radar_sources.
+// The `driver` setting = the SOURCE driver auto mode uses. Poll (& cron radar)
+// read this setting: when radar, poll does NOT screen chats listed in radar_sources.
 const VALID = new Set(["gate_scanner", "radar"]);
 
 function get(): string {
@@ -21,11 +21,11 @@ export async function POST(req: Request) {
     const body = await req.json();
     const driver = body?.driver as string | undefined;
     if (!driver || !VALID.has(driver)) {
-      return NextResponse.json({ error: "driver harus gate_scanner|radar" }, { status: 400 });
+      return NextResponse.json({ error: "driver must be gate_scanner|radar" }, { status: 400 });
     }
     db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('driver',?)").run(driver);
     return NextResponse.json({ ok: true, driver });
   } catch (e: any) {
-    return NextResponse.json({ error: `gagal: ${e.message}` }, { status: 500 });
+    return NextResponse.json({ error: `failed: ${e.message}` }, { status: 500 });
   }
 }

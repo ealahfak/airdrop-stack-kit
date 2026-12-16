@@ -61,10 +61,10 @@ def is_testnet(name: str) -> bool:
 
 
 def is_mainnet_chain_id(cid, default: bool = True) -> bool:
-    """chain_id → mainnet? Sumber tunggal = blok `chains:` policy.yaml.
+    """chain_id → mainnet? The single source is the `chains:` block in policy.yaml.
 
-    Chain tak dikenal diperlakukan MAINNET (fail-closed). Dulu daftar hardcode
-    6 entri di sign.py, jadi Avalanche/Linea/zkSync/Mantle lolos sebagai testnet.
+    An unknown chain is treated as MAINNET (fail-closed). sign.py used to hardcode a
+    list of 6 entries, so Avalanche/Linea/zkSync/Mantle passed as testnet.
     """
     try:
         n = int(str(cid), 0) if not isinstance(cid, int) else cid
@@ -97,13 +97,13 @@ def cap_for(name: str, kind: str) -> int:
 
 def check_value(name: str, wallet: str, value: int, gas_price: int = 0, gas: int = 0) -> None:
     d = 10 ** decimals(name)
-    # Mainnet harus dibuka eksplisit. Gate tetap wajib (lihat needs_gate), tapi
-    # flag ini yang menentukan apakah transaksi mainnet boleh ada sama sekali —
-    # kalau false, tidak ada jalur yang bisa melewatinya.
+    # Mainnet must be unlocked explicitly. The gate still applies (see needs_gate), but
+    # this flag decides whether a mainnet transaction may exist at all — when it is
+    # false, no path can get through.
     if not is_testnet(name) and not cfg().get("allow_mainnet", False):
         raise Denied(
-            f"{name} adalah mainnet dan allow_mainnet=false. Mainnet butuh ACC operator: "
-            f"set allow_mainnet: true di policy.yaml setelah gate disetujui."
+            f"{name} is mainnet and allow_mainnet=false. Mainnet needs operator ACC: "
+            f"set allow_mainnet: true in policy.yaml once the gate is approved."
         )
     if value > cap_for(name, "tx"):
         raise Denied(f"value {value/d:.6f} > per-tx cap {cap_for(name,'tx')/d:.6f} on {name}")
@@ -159,7 +159,7 @@ def disallow_domain(domain: str) -> bool:
 
 
 def origin_trusted(origin: str) -> bool:
-    """Origin yang sudah pernah di-ACC operator (verdict warn) — jangan gate lagi."""
+    """Origin the operator already ACC'd (verdict warn) — do not gate it again."""
     f = config.HOME / "trusted_origins.txt"
     if not f.exists():
         return False
@@ -186,13 +186,13 @@ def allow_domain(domain: str) -> None:
 
 
 # ---------- gate scope (10 Des 2026) ----------
-# mainnet (default) = gate hanya aksi yang menyentuh mainnet
-# semua   = perilaku lama (connect + permit non-mainnet ikut di-gate)
-# mati    = nol gate; mode `safe` tetap menang
+# mainnet (default) = gate only actions that touch mainnet
+# semua    = legacy behaviour (connect + non-mainnet permits are gated too)
+# mati     = zero gates; `safe` mode still wins
 SCOPES = ("mainnet", "semua", "mati")
-# F-06 (audit 14 Des): "mati" = nol gate. Dulu cukup `aa gate scope mati` dari CLI
-# atau siapa pun yang bisa menulis .env (agent/LLM/tracker). Sekarang butuh penanda
-# operator yang hanya dipasang lewat SSH: AA_GATE_OFF_ENABLE=1.
+# F-06 (audit 14 Dec): "mati" = zero gates. `aa gate scope mati` from the CLI used to
+# be enough, or anyone able to write .env (agent/LLM/tracker). It now needs an operator
+# marker installed only over SSH: AA_GATE_OFF_ENABLE=1.
 GATE_OFF_ENV = "AA_GATE_OFF_ENABLE"
 _warned_scope_off = False
 
@@ -202,16 +202,16 @@ def _gate_off_allowed() -> bool:
 
 
 def set_gate_scope(value: str | None = None) -> dict:
-    """Baca atau tulis AA_GATE_SCOPE di ~/.airdrop-agent/.env (jalur darurat SSH)."""
+    """Read or write AA_GATE_SCOPE in ~/.airdrop-agent/.env (SSH emergency path)."""
     if value is None:
         return {"scope": gate_scope(), "allowed": list(SCOPES), "env": str(config.ENV_FILE)}
     v = value.strip().lower()
     if v not in SCOPES:
-        raise SystemExit(f"scope tidak dikenal: {v} (pilih {', '.join(SCOPES)})")
+        raise SystemExit(f"unknown scope: {v} (choose {', '.join(SCOPES)})")
     if v == "mati" and not _gate_off_allowed():
         raise SystemExit(
-            "scope 'mati' butuh AA_GATE_OFF_ENABLE=1 di ~/.airdrop-agent/.env "
-            "(operator, lewat SSH). CLI/agent tidak boleh mematikan gate sendiri."
+            "scope 'mati' needs AA_GATE_OFF_ENABLE=1 in ~/.airdrop-agent/.env "
+            "(operator, over SSH). The CLI/agent may not disable the gate on its own."
         )
     f = config.ENV_FILE
     lines = f.read_text().splitlines() if f.exists() else []
@@ -234,28 +234,29 @@ def gate_scope() -> str:
     v = (config.env("AA_GATE_SCOPE", "mainnet") or "").strip().lower()
     v = v if v in SCOPES else "mainnet"
     if v == "mati" and not _gate_off_allowed():
-        # Fail-safe, bukan fail-dead: .env yang ditulis proses lain tidak boleh
-        # mematikan gate DAN tidak boleh membuat setiap needs_gate() meledak.
+        # Fail-safe, not fail-dead: a .env written by another process must not
+        # disable the gate AND must not make every needs_gate() blow up.
         global _warned_scope_off
         if not _warned_scope_off:
             _warned_scope_off = True
             import sys
-            print("AA_GATE_SCOPE=mati diabaikan (butuh AA_GATE_OFF_ENABLE=1) → mainnet",
+            print("AA_GATE_SCOPE=mati ignored (needs AA_GATE_OFF_ENABLE=1) → mainnet",
                   file=sys.stderr)
         return "mainnet"
     return v
 
 
 def _note_gate_off(action: str, kw: dict) -> None:
-    """Jejak audit tiap kali scope `mati` melewatkan gate + notice sekali sehari.
+    """Audit trail each time scope `mati` skips a gate + a once-a-day notice.
 
-    Semua aksi dicatat walau sebagian tidak akan di-gate di scope lain — menghitung
-    ulang aturan penuh per aksi tidak sepadan untuk satu saklar darurat.
+    Every action is recorded even though some would not be gated under another
+    scope — recomputing the full rule set per action is not worth it for one
+    emergency switch.
     """
     try:
-        db.event("gate_scope", f"scope mati: {action} lolos tanpa ACC", kw.get("identity_id"),
+        db.event("gate_scope", f"scope mati: {action} passed without ACC", kw.get("identity_id"),
                  data={"chain": kw.get("chain"), "mainnet": bool(kw.get("mainnet"))}, level="warn")
-    except Exception:  # noqa: BLE001 — jejak audit tidak boleh memblokir keputusan gate
+    except Exception:  # noqa: BLE001 — the audit trail may not block the gate decision
         pass
     today = dt.date.today().isoformat()
     try:
@@ -267,21 +268,21 @@ def _note_gate_off(action: str, kw: dict) -> None:
     try:
         from . import notify
 
-        notify.send_owner("⚠️ AA_GATE_SCOPE=mati aktif — aksi non-mainnet lolos tanpa gate "
-                          "(aksi mainnet tetap di-gate).")
+        notify.send_owner("⚠️ AA_GATE_SCOPE=mati active — non-mainnet actions pass without a gate "
+                          "(mainnet actions stay gated).")
     except Exception:  # noqa: BLE001
         pass
 
 
-# ---------- cap token ERC20 (audit 16 Des, P0 #1) ----------
-# `check_value` hanya menjaga value native + gas; approve/transfer ERC20 punya
-# value_wei=0 sehingga tidak pernah kena cap. `max_tx_token`/`max_daily_token`
-# di policy.yaml = satuan TOKEN PENUH (default 1 / 10), bukan wei.
+# ---------- ERC20 token cap (audit 16 Dec, P0 #1) ----------
+# `check_value` only guards native value + gas; an ERC20 approve/transfer carries
+# value_wei=0 so it never hit a cap. `max_tx_token`/`max_daily_token` in
+# policy.yaml are WHOLE TOKEN units (default 1 / 10), not wei.
 _DEC: dict[tuple[str, str], int] = {}
 
 
 def token_decimals(name: str, token: str) -> int:
-    """decimals() on-chain, cache per proses. Fail-closed: tanpa decimals cap tidak bisa dihitung."""
+    """decimals() on-chain, cached per process. Fail-closed: without decimals no cap can be computed."""
     key = (name, token.lower())
     if key in _DEC:
         return _DEC[key]
@@ -293,18 +294,18 @@ def token_decimals(name: str, token: str) -> int:
         w3, _ = chains.w3(name)
         out = w3.eth.call({"to": to_checksum_address(token), "data": "0x313ce567"})
         if len(out) < 32:
-            raise ValueError("eth_call balas data kosong — alamat bukan kontrak ERC20")
+            raise ValueError("eth_call returned empty data — address is not an ERC20 contract")
         dec = int.from_bytes(out[:32], "big")
         if not 0 <= dec <= 36:
-            raise ValueError(f"decimals {dec} di luar 0..36")
+            raise ValueError(f"decimals {dec} outside 0..36")
     except Exception as e:  # noqa: BLE001
-        raise Denied(f"decimals() token {token} tidak bisa dibaca di {name}: {str(e)[:120]}") from e
+        raise Denied(f"decimals() of token {token} cannot be read on {name}: {str(e)[:120]}") from e
     _DEC[key] = dec
     return dec
 
 
 def token_key(wallet: str, token: str) -> str:
-    """Kunci baris `spend` untuk token (tabel spend belum punya kolom token)."""
+    """Key of the `spend` row for a token (the spend table has no token column yet)."""
     return f"{wallet}#{token.lower()}"
 
 
@@ -316,7 +317,7 @@ def check_token_amount(name: str, token: str, amount: int, wallet: str) -> None:
     day_cap = int(float(c.get("max_daily_token", 10)) * unit)
     if amount > tx_cap:
         raise Denied(f"token amount {amount / unit:g} > per-tx cap {tx_cap / unit:g} on {name} "
-                     f"(naikkan max_tx_token di policy.yaml)")
+                     f"(raise max_tx_token in policy.yaml)")
     spent = db.spent_today(name, token_key(wallet, token))
     if spent + amount > day_cap:
         raise Denied(f"daily token cap reached on {name}: {spent / unit:g}+{amount / unit:g} > {day_cap / unit:g}")
@@ -326,19 +327,19 @@ def check_token_amount(name: str, token: str, amount: int, wallet: str) -> None:
 def needs_gate(action: str, **kw) -> tuple[bool, list[str]]:
     """Return (gate_required, reasons). Callers create the gate and stop on True.
 
-    Aturan operator (berlaku semua mode): testnet di dalam cap = LANGSUNG.
-    Mainnet = SELALU gate + ACC operator, tanpa jalur bypass. Karena itu
-    `allow_mainnet` (top-level maupun turbo) tidak lagi bisa mematikan gate
-    mainnet — nilainya hanya memengaruhi apakah tx mainnet boleh jalan sama
-    sekali, bukan apakah gate dilewati.
+    Operator rule (applies to every mode): testnet within cap = IMMEDIATE.
+    Mainnet = ALWAYS gate + operator ACC, no bypass path. That is why
+    `allow_mainnet` (top-level or under turbo) can no longer switch the mainnet
+    gate off — it only affects whether mainnet tx may run at all,
+    not whether the gate is skipped.
     """
     m = mode()
     sc = gate_scope()
     if m == "safe":
         return True, ["safe mode"]
-    # Aksi mainnet dievaluasi SEBELUM scope `mati` (audit 16 Des, P0 #4): dulu
-    # `AA_GATE_SCOPE=mati` mengembalikan False lebih dulu, jadi tx mainnet lolos
-    # tanpa ACC — bertentangan dengan docstring di atas.
+    # Mainnet actions are evaluated BEFORE scope `mati` (audit 16 Dec, P0 #4):
+    # `AA_GATE_SCOPE=mati` used to return False first, so mainnet tx passed
+    # without ACC — contradicting the docstring above.
     mainnet_reason = {"tx": "mainnet tx", "deploy": "deploy on mainnet",
                       "sign_typed": "permit/order mainnet"}.get(action)
     if mainnet_reason and kw.get("mainnet"):
@@ -356,7 +357,7 @@ def needs_gate(action: str, **kw) -> tuple[bool, list[str]]:
                 return True, ["risky typed data (permit/order)"]
             return False, []
         if action == "tx":
-            # Mainnet SELALU gate — flag allow_mainnet tidak boleh melewatinya.
+            # Mainnet is ALWAYS gated — the allow_mainnet flag may not bypass it.
             if kw.get("mainnet"):
                 return True, ["mainnet tx"]
             if not kw.get("contract_ok", True):
@@ -372,7 +373,7 @@ def needs_gate(action: str, **kw) -> tuple[bool, list[str]]:
             return True, ["contract not allowlisted"]
         return False, []
     if action == "sign_typed":
-        # mainnet sudah ditangani di atas (selalu gate).
+        # mainnet is already handled above (always gated).
         if sc == "semua" and kw.get("risky"):
             return True, ["permit/order typed data"]
         return False, []

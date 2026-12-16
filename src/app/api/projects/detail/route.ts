@@ -3,14 +3,14 @@ import db from "@/lib/db";
 import { todayWIB, shiftWIBDay, taskDone } from "@/lib/day";
 import { projectEvidence } from "@/lib/evidence";
 
-// B2: project dianggap beres kalau semua task selesai ATAU berstatus done/arsip
-// tanpa task — dulu "0/0 hari ini" tampil sebagai belum beres.
+// B2: a project counts as done when every task is complete OR it is done/archived
+// with no tasks — "0/0 today" used to show as not done.
 function statusDone(tasks: Array<Record<string, unknown>>, p: Record<string, unknown>, doneCount: number) {
   if (tasks.length > 0) return doneCount === tasks.length;
   return String(p.status) === "done" || String(p.status) === "arsip";
 }
 
-// Detail satu project (kartu garapan) — dipakai /project?id=.
+// Detail of one project (a job card) — used by /project?id=.
 // Opsi D: + active_days (heatmap) + streak + enrichment udah ikut di ...p.
 export async function GET(req: Request) {
   const id = Number(new URL(req.url).searchParams.get("id") ?? 0);
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
      FROM tasks t WHERE t.project_id=? ORDER BY id`,
   ).all(today, id) as Array<{ id: number; freq: string; last_done_date: string | null; auto_today: number | null } & Record<string, unknown>>;
   const doneCount = tasksRaw.filter((t) => taskDone(t.freq, t.last_done_date, today) || Boolean(t.auto_today)).length;
-  // hari aktif + streak (pola route list)
+  // active days + streak (same pattern as the list route)
   const days = (db.prepare(
     `SELECT DISTINCT tl.day FROM task_logs tl JOIN tasks t ON t.id = tl.task_id WHERE t.project_id = ?`,
   ).all(id) as Array<{ day: string }>).map((r) => r.day);
@@ -34,8 +34,8 @@ export async function GET(req: Request) {
     streak++;
     cur = shiftWIBDay(cur, -1);
   }
-  // Bucket sama dengan route list (satu definisi "berulang") — dipakai chip label
-  // di tab detail supaya tidak menghitung ulang dengan rumus berbeda.
+  // Same bucket as the list route (one definition of "recurring") — used for the chip label
+  // on the detail tab so it is not recomputed with a different formula.
   const recurring = tasksRaw.some((t) => (t.kind ?? "manual") === "cron" || ["daily", "weekly"].includes(String(t.freq)));
   const mode = String(p.mode ?? "");
   const bucket =
@@ -55,7 +55,7 @@ export async function GET(req: Request) {
       done_pct: tasksRaw.length ? Math.round((doneCount / tasksRaw.length) * 100) : 0,
       all_done: statusDone(tasksRaw, p, doneCount),
     },
-    // quest rotasi — riwayat MENUMPUK (nol auto-delete), terbaru dulu
+    // rotating quests — STACKED history (no auto-delete), newest first
     quest_sets: (db.prepare(
       "SELECT day, quests_json, source, fetched_at FROM daily_quest_sets WHERE project_id = ? ORDER BY day DESC",
     ).all(id) as Array<{ day: string; quests_json: string; source: string | null; fetched_at: string }>).map((r) => {
@@ -70,7 +70,7 @@ export async function GET(req: Request) {
     cron_events: (db.prepare(
       "SELECT cron_name, day, status, detail, created_at FROM cron_events WHERE project_id = ? ORDER BY datetime(created_at) DESC, id DESC LIMIT 30",
     ).all(id) as Array<Record<string, unknown>>),
-    // Jejak "apa yang dipakai/diisi" — wallet, akun sosial, langkah run, bukti.
+    // Record of "what was used/filled in" — wallets, social accounts, run steps, proof.
     evidence: projectEvidence(Number(p.opp_id) || null),
   });
 }

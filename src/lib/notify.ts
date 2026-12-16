@@ -1,9 +1,9 @@
-// Notif Telegram tier S/A — K9 reuse bot lama. Pesan mandiri, ≤4096 char.
+// Telegram notification for tier S/A — K9 reuses the old bot. Standalone message, ≤4096 chars.
 
 const API = "https://api.telegram.org";
 
-// parse_mode HTML — field dari pesan grup mentah WAJIB di-escape, kalau tidak
-// sendMessage 400 dan notif S/A hilang SENYAP (sendTelegram catch → false).
+// parse_mode HTML — fields from the raw group message MUST be escaped, otherwise
+// sendMessage returns 400 and the S/A notification vanishes SILENTLY (sendTelegram catch → false).
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -14,9 +14,9 @@ export function notifyConfigured(): boolean {
 
 export async function sendTelegram(text: string, chatOverride?: number): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN ?? "";
-  // chatOverride = DM owner (balasan gate/kill) — tanpa thread, karena DM bukan forum.
+  // chatOverride = owner DM (gate/kill replies) — no thread, since a DM is not a forum.
   const chat = chatOverride ? String(chatOverride) : (process.env.TELEGRAM_CHAT_ID ?? "");
-  const thread = chatOverride ? "" : (process.env.TELEGRAM_THREAD_ID ?? ""); // grup forum: topik tujuan notif
+  const thread = chatOverride ? "" : (process.env.TELEGRAM_THREAD_ID ?? ""); // forum group: the notification's target topic
   if (!token || !chat) return false;
   try {
     const r = await fetch(`${API}/bot${token}/sendMessage`, {
@@ -38,7 +38,7 @@ export async function sendTelegram(text: string, chatOverride?: number): Promise
     }
     return true;
   } catch (e) {
-    console.warn(`[notify] gagal kirim chat=${chat}: ${(e as Error).message}`);
+    console.warn(`[notify] send failed chat=${chat}: ${(e as Error).message}`);
     return false;
   }
 }
@@ -59,7 +59,7 @@ export function cardMessage(m: {
     .join("\n");
   const excerpt = m.body.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 500);
   return (
-    `<b>🔔 PELUANG TIER ${esc(m.tier)} — ${esc(m.name)}</b>\n` +
+    `<b>🔔 OPPORTUNITY TIER ${esc(m.tier)} — ${esc(m.name)}</b>\n` +
     `Tipe: ${esc(m.quest_type)} · Sumber: ${esc(m.chat)}\n` +
     `🔗 ${esc(m.link)}` +
     (links ? `\n${links}` : "") +

@@ -25,8 +25,8 @@ from . import totp
 log = get_logger("x")
 HOME = "https://x.com"
 SYND = "https://syndication.twitter.com/srv/timeline-profile/screen-name/{h}"
-# Endpoint account/settings.json dipensiunkan (404 terverifikasi 30 Nov 2026).
-# Diset sekali supaya tiap `aa x status` tidak membuang satu request 404.
+# The account/settings.json endpoint was retired (404 verified 30 Nov 2026).
+# Set once so every `aa x status` does not waste one 404 request.
 _API_DEAD = threading.Event()
 
 BEARER = ("AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4"
@@ -142,7 +142,7 @@ DETECT_JS = r"""(() => {
 
 
 def _cache_cookies(identity_id: str, cookies: list[dict]) -> None:
-    """Simpan cookie sesi ke vault supaya `aa x status` tidak butuh browser."""
+    """Cache the session cookies in the vault so `aa x status` needs no browser."""
     keep = {c["name"]: c["value"] for c in cookies
             if c["name"] in ("auth_token", "ct0", "twid", "kdt", "guest_id")}
     if keep.get("auth_token"):
@@ -150,10 +150,10 @@ def _cache_cookies(identity_id: str, cookies: list[dict]) -> None:
 
 
 async def whoami_live(identity_id: str, *, headless: bool | None = None) -> dict:
-    """Bukti login X dari halaman nyata: link Profil di nav + cookie auth_token.
+    """X login proof from the real page: the Profil link in the nav + the auth_token cookie.
 
-    Tidak memakai `data-testid=SideNav_AccountSwitcher_Button` — testid itu sudah
-    tidak ada di UI 2026, dan itulah yang membuat status selalu false.
+    It does not use `data-testid=SideNav_AccountSwitcher_Button` — that testid is gone
+    from the 2026 UI, and that is what made the status always false.
     """
     async with Browser(identity_id, profile="x", headless=headless) as b:
         await b.page.goto(f"{HOME}/home", wait_until="domcontentloaded")
@@ -168,10 +168,10 @@ async def whoami_live(identity_id: str, *, headless: bool | None = None) -> dict
 
 
 async def status(identity_id: str) -> dict:
-    """Status X: bukti dari halaman nyata (nav Profil + cookie auth_token).
+    """X status: proof from the real page (nav Profil + auth_token cookie).
 
-    Jalur API dicoba lebih dulu HANYA kalau endpoint-nya terbukti ada; kalau 404
-    (endpoint dipensiunkan) jangan diulang tiap panggilan — langsung ke browser.
+    The API path is tried first ONLY when the endpoint is proven to exist; on a 404
+    (retired endpoint) do not retry on every call — go straight to the browser.
     """
     hdrs = api_headers(identity_id)
     if hdrs and not _API_DEAD.is_set():
@@ -182,7 +182,7 @@ async def status(identity_id: str) -> dict:
                 return {"logged_in": True, "handle": j.get("screen_name"), "via": "api"}
             if r.status_code in (403, 404):
                 _API_DEAD.set()
-                log.info("x account/settings.json -> %s, pakai jalur browser", r.status_code)
+                log.info("x account/settings.json -> %s, using the browser path", r.status_code)
         except Exception:  # noqa: BLE001
             pass
     live = await whoami_live(identity_id)

@@ -4,25 +4,25 @@ import { todayWIB, shiftWIBDay, taskDone } from "@/lib/day";
 
 const todayUtc = () => todayWIB();
 
-// Kosakata jenis project — satu sumber untuk validasi `action: category` dan
-// chip filter di UI (daftar tampilan di page.tsx mengikuti ini).
+// Project type vocabulary — one source for validating `action: category` and the
+// filter chips in the UI (the display list in page.tsx follows this).
 const PROJECT_CATS = [
   "airdrop", "testnet", "mainnet", "quest", "node", "nft", "waitlist", "bounty", "social", "other",
 ];
 
-// B2: project dianggap beres kalau semua task manual selesai, ATAU sudah berstatus
-// done/arsip tanpa task manual — dulu "0/0 hari ini" tampil sebagai belum beres.
+// B2: a project counts as done when every manual task is complete, OR it is already
+// done/archived with no manual tasks — "0/0 today" used to show as not done.
 function statusDone(manual: Array<Record<string, unknown>>, p: Record<string, unknown>, doneCount: number) {
   if (manual.length > 0) return doneCount === manual.length;
   return String(p.status) === "done" || String(p.status) === "arsip";
 }
 
-// Garapan v2: project manual (tambah by URL) + checklist task harian.
+// Jobs v2: manual projects (added by URL) + a daily task checklist.
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
-  const bucket = sp.get("bucket");            // harian|sekali|fase|selesai|arsip|all
-  const statusParam = sp.get("status");       // kontrak lama (bot /garapan, link lama)
-  // Bucket menentukan status yang diambil; default tetap status=active.
+  const bucket = sp.get("bucket");            // daily|once|phase|done|archive|all
+  const statusParam = sp.get("status");       // legacy contract (bot /garapan, old links)
+  // The bucket decides which statuses are fetched; the default stays status=active.
   const status =
     statusParam ??
     (bucket === "selesai" ? "done" : bucket === "arsip" ? "arsip" : bucket ? "active" : "active");
@@ -37,15 +37,15 @@ export async function GET(req: Request) {
          FROM tasks t WHERE t.project_id = ? ORDER BY t.id`,
       )
       .all(today, p.id) as Array<{ id: number; freq: string; last_done_date: string | null; auto_today: number | null; kind?: string } & Record<string, unknown>>;
-    // list: task manual doang — task kind='cron' pindah ke detail (tab Cron)
+    // list: manual tasks only — kind='cron' tasks moved to detail (Cron tab)
     const manual = tasks.filter((t) => (t.kind ?? "manual") === "manual");
     const doneCount = manual.filter((t) => taskDone(t.freq, t.last_done_date, today) || Boolean(t.auto_today)).length;
-    // hari aktif = distinct day di task_logs project ini (buat heatmap + streak)
+    // active days = distinct days in this project's task_logs (for the heatmap + streak)
     const days = (db.prepare(
       `SELECT DISTINCT tl.day FROM task_logs tl JOIN tasks t ON t.id = tl.task_id WHERE t.project_id = ?`,
     ).all(p.id) as Array<{ day: string }>).map((r) => r.day);
     const daySet = new Set(days);
-    // streak = hari beruntun; boleh selamat kalau hari ini belum (hitung dari kemarin)
+    // streak = consecutive days; it may survive when today is not done yet (count from yesterday)
     let streak = 0;
     let cur = todayWIB();
     if (!daySet.has(cur)) cur = shiftWIBDay(cur, -1);
@@ -53,11 +53,11 @@ export async function GET(req: Request) {
       streak++;
       cur = shiftWIBDay(cur, -1);
     }
-    // cron error terakhir (notif di kartu: fail = merah sampai ok berikutnya)
-    // Urutan WAJIB datetime(created_at) (waktu run), bukan id: sync bisa mem-backfill
-    // run lama setelah baris baru → id tidak kronologis. Format campur (ISO+offset
-    // dari executions.db, 'YYYY-MM-DD HH:MM:SS' dari sync lama) → normalisasi dulu.
-    // Badge = status run TERAKHIR per cron; satu run ok setelah fail = padam.
+    // last cron error (card notice: fail = red until the next ok)
+    // Ordering MUST use datetime(created_at) (run time), not id: sync can backfill
+    // old runs after newer rows → ids are not chronological. Mixed formats (ISO+offset
+    // from executions.db, 'YYYY-MM-DD HH:MM:SS' from the old sync) → normalise first.
+    // Badge = the LAST run status per cron; one ok run after a failure clears it.
     const lastPerCron = db.prepare(
       `SELECT cron_name, status, detail FROM cron_events ce
        WHERE ce.project_id = ?
@@ -67,10 +67,10 @@ export async function GET(req: Request) {
     ).all(p.id) as Array<{ cron_name: string; status: string; detail: string | null }>;
     const failing = lastPerCron.filter((r) => r.status === "fail");
     const cronError = failing.length
-      ? `${failing[0].cron_name}: ${failing[0].detail ?? "gagal"}`
+      ? `${failing[0].cron_name}: ${failing[0].detail ?? "failed"}`
       : null;
-    // Satu definisi "berulang": task cron atau freq daily/weekly (sama dengan
-    // close_project_if_one_shot). mode eksplisit menang; tanpa mode = turunan.
+    // One definition of "recurring": a cron task or freq daily/weekly (same as
+    // close_project_if_one_shot). An explicit mode wins; without a mode = derived.
     const recurring = tasks.some((t) => (t.kind ?? "manual") === "cron" || ["daily", "weekly"].includes(String(t.freq)));
     const mode = String(p.mode ?? "");
     const b =
@@ -79,8 +79,8 @@ export async function GET(req: Request) {
       : mode === "staged" ? "fase"
       : mode === "daily" || (!mode && recurring) ? "harian"
       : "sekali";
-    // sempurna = semua task manual selesai, ATAU project done tanpa task manual
-    // (B2) — "0/0 hari ini" dulu keliru disebut belum beres padahal project selesai.
+    // complete = every manual task done, OR a done project with no manual tasks
+    // (B2) — "0/0 today" was wrongly called not done while the project was finished.
     const all_done = statusDone(manual, p, doneCount);
     return {
       ...p,
@@ -97,8 +97,8 @@ export async function GET(req: Request) {
     };
   });
   const filtered = !bucket || bucket === "all" ? out : out.filter((p) => p.bucket === bucket);
-  // counts harus GLOBAL, bukan hanya dari status yang diambil — kalau tidak, chip
-  // Selesai/Arsip menampilkan angka kosong saat bucket=harian.
+  // counts must be GLOBAL, not only from the fetched statuses — otherwise the
+  // Done/Archive chips show zero while bucket=daily.
   const rows = db.prepare(`
     SELECT p.status, p.mode,
            EXISTS(SELECT 1 FROM tasks t WHERE t.project_id=p.id
@@ -122,12 +122,12 @@ export async function POST(req: Request) {
 
   // --- project actions ---
   if (body.action) {
-    if (!body.id) return NextResponse.json({ error: "id wajib" }, { status: 400 });
+    if (!body.id) return NextResponse.json({ error: "id required" }, { status: 400 });
     if (body.action === "delete") {
-      // F2-A2: hapus project TIDAK boleh meninggalkan kartu nyangkut 'garap'
-      // (lubang yang lolos dari fix pertama: delete cuma hapus project+tasks).
-      // Kartu dikembalikan ke Peluang (status='new') supaya bisa di-garap ulang
-      // atau di-skip; kartu yang sudah done tidak dibangkitkan.
+      // F2-A2: deleting a project must NOT leave a card stuck in 'garap'
+      // (a hole the first fix missed: delete only removed the project + tasks).
+      // The card goes back to Opportunities (status='new') so it can be worked again
+      // or skipped; cards already done are not resurrected.
       const proj = db.prepare("SELECT id, opp_id, workspace FROM projects WHERE id=?").get(body.id) as
         | { id: number; opp_id: number | null; workspace: string | null }
         | undefined;
@@ -143,8 +143,8 @@ export async function POST(req: Request) {
       }
       return NextResponse.json({ ok: true, workspace_deleted: rm.ok, workspace_error: rm.error ?? null });
     } else if (body.action === "unGarap") {
-      // batalkan garapan: project + tasks + folder workspace dihapus TOTAL (ACC operator
-      // 26 Nov), kartu opportunity balik status='new' + opp_id dilepas.
+      // cancel a job: project + tasks + workspace folder are deleted COMPLETELY (operator ACC
+      // 26 Nov), the opportunity card returns to status='new' and opp_id is cleared.
       const proj = db.prepare("SELECT id, opp_id, workspace, name FROM projects WHERE id=?").get(body.id) as
         | { id: number; opp_id: number | null; workspace: string | null; name: string }
         | undefined;
@@ -154,24 +154,24 @@ export async function POST(req: Request) {
       db.prepare("DELETE FROM tasks WHERE project_id = ?").run(proj.id);
       db.prepare("DELETE FROM projects WHERE id = ?").run(proj.id);
       if (proj.opp_id) {
-        // Guard IN ('garap','acc'): kartu yang dibuat executor masih 'acc' saat
-        // dibatalkan — dulu cuma 'garap' yang direset, jadi kartu 'acc' tetap
-        // di antrean padahal project-nya sudah dihapus (exec jalan ulang).
+        // Guard IN ('garap','acc'): executor-created cards are still 'acc' when
+        // cancelled — only 'garap' used to be reset, so an 'acc' card stayed
+        // in the queue while its project was already deleted (exec re-ran it).
         db.prepare("UPDATE opportunities SET status='new', outcome=NULL, reward=NULL, proof_json=NULL, updated_at=? WHERE id=? AND status IN ('garap','acc')").run(now, proj.opp_id);
       }
       return NextResponse.json({ ok: true, workspace_deleted: rm.ok, workspace_error: rm.error ?? null });
     } else if (["arsip", "restore", "done"].includes(body.action)) {
       const st = body.action === "restore" ? "active" : body.action;
       db.prepare("UPDATE projects SET status=?, updated_at=? WHERE id=?").run(st, now, body.id);
-      // F2-A: project selesai = kartu garapan ikut ditutup. Dulu kartu nyangkut
-      // status='garap' selamanya: tak muncul di Peluang (GET cuma status=new),
-      // tak muncul di Garapan (tab itu list project), dan digest nag
-      // "isi outcome di UI" padahal UI-nya nggak ada. Outcome = notes project
-      // (prefix penanda [..] dibuang), fallback nama project.
-      // Guard status IN ('garap','acc'): 'garap' = jalur manual; 'acc' = kartu
-      // yang dibuat executor (hat-exec ambil dari acc, baru set done setelah run)
-      // — kalau project ditutup manual saat run belum jalan, kartu harus keluar
-      // dari antrean, bukan dieksekusi ulang. Kartu yang SUDAH done tidak ditimpa.
+      // F2-A: finishing a project also closes its job card. Cards used to stick
+      // at status='garap' forever: absent from Opportunities (GET only status=new),
+      // absent from Jobs (that tab lists projects), and the digest nagged
+      // "fill in the outcome in the UI" when no such UI existed. Outcome = project notes
+      // (the [..] marker prefix stripped), falling back to the project name.
+      // Guard status IN ('garap','acc'): 'garap' = the manual path; 'acc' = a card
+      // created by the executor (hat-exec takes from acc, sets done after the run)
+      // — if a project is closed by hand before the run happened, the card must leave
+      // the queue, not be executed again. Cards ALREADY done are not overwritten.
       if (body.action === "done") {
         const proj = db.prepare("SELECT opp_id, notes, name FROM projects WHERE id=?").get(body.id) as
           | { opp_id: number | null; notes: string | null; name: string }
@@ -179,20 +179,20 @@ export async function POST(req: Request) {
         if (proj?.opp_id) {
           const outcome =
             (proj.notes ?? "").replace(/^\[[^\]]*\]\s*/, "").trim().slice(0, 500) ||
-            `project selesai: ${proj.name}`;
+            `project finished: ${proj.name}`;
           db.prepare(
             "UPDATE opportunities SET status='done', outcome=?, reward=COALESCE(reward,''), proof_json=?, updated_at=? WHERE id=? AND status IN ('garap','acc')",
           ).run(outcome, JSON.stringify({ via: "project", project_id: body.id, at: now }), now, proj.opp_id);
         }
       }
     } else if (body.action === "phase") {
-      // Posisi fase untuk project bertahap (mode=staged). Teks bebas, dipotong 200 char.
+      // Phase position for staged projects (mode=staged). Free text, truncated to 200 chars.
       db.prepare("UPDATE projects SET phase=?, updated_at=? WHERE id=?").run(String(body.text ?? "").slice(0, 200), now, body.id);
     } else if (body.action === "reff") {
       db.prepare("UPDATE projects SET reff=?, updated_at=? WHERE id=?").run(String(body.url ?? "").slice(0, 300), now, body.id);
     } else if (body.action === "category") {
-      // Jenis kartu bisa dipindah dari UI (mis. ke `airdrop`) — kosakata dibatasi
-      // ke daftar yang sama dengan filter, bukan teks bebas.
+      // Card type can be changed from the UI (e.g. to `airdrop`) — the vocabulary is limited
+      // to the same list as the filter, not free text.
       const cat = String(body.text ?? "").trim();
       if (!PROJECT_CATS.includes(cat)) {
         return NextResponse.json({ error: `jenis nggak dikenal: ${cat}` }, { status: 400 });
@@ -226,12 +226,12 @@ export async function POST(req: Request) {
       const { createWorkspace } = await import("@/lib/workspace");
       createWorkspace(newId, name);
     } catch (e) {
-      console.error("[workspace] gagal buat folder:", (e as Error).message); // project tetap jadi, folder menyusul manual
+      console.error("[workspace] failed to create folder:", (e as Error).message); // the project is still created, the folder follows manually
     }
     return NextResponse.json({ ok: true, id: newId });
   }
 
-  // --- add task (URL di title otomatis jadi link — konsisten semua jalur) ---
+  // --- add task (a URL in the title becomes a link automatically — same on every path) ---
   if (body.project_id && body.title?.trim()) {
     if (db.prepare("SELECT status FROM projects WHERE id=?").get(body.project_id) === undefined) {
       return NextResponse.json({ error: "project nggak ada" }, { status: 404 });
@@ -251,5 +251,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, id: r.lastInsertRowid });
   }
 
-  return NextResponse.json({ error: "url / project_id+title wajib" }, { status: 400 });
+  return NextResponse.json({ error: "url / project_id+title required" }, { status: 400 });
 }

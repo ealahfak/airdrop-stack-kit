@@ -70,10 +70,10 @@ def identity_values(identity_id: str) -> dict:
     row = db.identity(identity_id)
     p = humanize.persona(row.get("persona"))
     handle = f"{config.slug(row['label']).replace('-', '')}{random.randint(10, 99)}"[:20]
-    # Mode WM: alamat yang didaftarkan ke form HARUS sama dengan alamat yang
-    # dipakai untuk connect/sign (keystore Foundry). Kalau form mengisi burner
-    # vault aa sementara koneksi keluar dari Executor1, airdrop bisa jatuh ke
-    # wallet yang tidak pernah dipakai — pendaftaran jadi tidak berguna.
+    # WM mode: the address registered in the form MUST match the address used for
+    # connect/sign (Foundry keystore). If the form fills the aa vault burner while the
+    # connection comes from Executor1, the airdrop can land on a wallet that was never
+    # used — which makes the registration worthless.
     if vault.wm_mode():
         from . import wm_bridge
         try:
@@ -104,15 +104,15 @@ def identity_values(identity_id: str) -> dict:
         "twitter": "@" + (db.social(identity_id, "x") or {}).get("handle", ""),
         "discord": (db.social(identity_id, "discord") or {}).get("handle", ""),
         "telegram": (db.social(identity_id, "telegram") or {}).get("handle", ""),
-        # Alias template (8 Des): template sering menulis {{username}} /
-        # {{x_username}}. Tanpa alias, _render tidak mengganti → literal "{{username}}"
-        # diketik ke form. comment_url TIDAK bisa diisi otomatis (butuh URL komentar asli).
+        # Template aliases (8 Dec): templates often write {{username}} /
+        # {{x_username}}. Without the alias, _render does not substitute → the literal
+        # "{{username}}" is typed into the form. comment_url CANNOT be auto-filled (it needs the real comment URL).
         "username": handle,
         "x_username": ((db.social(identity_id, "x") or {}).get("handle", "") or "").lstrip("@"),
         "comment_url": "",
-        # Alias faucet/whitelist (11 Des): template sering menulis {{address}};
-        # tanpa alias, literal "{{address}}" diketik ke form → "Invalid Address"
-        # (lightfaucet LCAI). Isi dengan wallet EVM identitas.
+        # Faucet/whitelist aliases (11 Dec): templates often write {{address}};
+        # without the alias the literal "{{address}}" is typed into the form → "Invalid Address"
+        # (lightfaucet LCAI). Fill it with the identity's EVM wallet.
         "address": evm_addr or (ws_evm[0]["address"] if ws_evm else ""),
         "evm_address": evm_addr or (ws_evm[0]["address"] if ws_evm else ""),
     }

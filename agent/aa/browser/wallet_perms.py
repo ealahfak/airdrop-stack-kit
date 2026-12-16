@@ -1,15 +1,15 @@
-"""Izin wallet per-origin — seperti MetaMask: connect sekali, kunjungan berikutnya
-wallet sudah "terhubung" tanpa dialog.
+"""Per-origin wallet permission — like MetaMask: connect once, and on later visits the
+wallet is already "connected" with no dialog.
 
-Kenapa ada: provider yang kita suntik dulu menjawab `eth_accounts` dengan `[]` di
-setiap page-load baru (conf.connected mulai False). Situs yang login-nya client-side
-(wagmi menyimpan `wagmi.store` di localStorage, nol cookie — kasus kartu #20) jadi
-logout setiap reload: pengguna kembali melihat "Sign in". Wallet sungguhan mengingat
-izin per origin, jadi yang salah adalah provider kita, bukan situsnya.
+Why it exists: the provider we inject used to answer `eth_accounts` with `[]` on
+every fresh page-load (conf.connected starts False). Sites that log in client-side
+(wagmi stores `wagmi.store` in localStorage, zero cookies — the card #20 case) then
+log out on every reload: the user is back at "Sign in". A real wallet remembers its
+permission per origin, so the fault was our provider, not the site.
 
-Store = JSON polos (~/.airdrop-agent/wallet_permissions.json), kunci `<identity>|<origin>`,
-nilai {address, ts}. Isinya hanya alamat publik + timestamp; nol rahasia.
-Revoke: hapus entri (atau seluruh file) — sama seperti "clear site permission".
+Store = plain JSON (~/.airdrop-agent/wallet_permissions.json), key `<identity>|<origin>`,
+value {address, ts}. It holds only a public address + timestamp; zero secrets.
+Revoke: delete the entry (or the whole file) — just like "clear site permission".
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _load() -> dict:
     try:
         data = json.loads(FILE.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except Exception:  # noqa: BLE001 — file rusak = tidak ada izin (fail-closed)
+    except Exception:  # noqa: BLE001 — broken file = no permission (fail-closed)
         return {}
 
 

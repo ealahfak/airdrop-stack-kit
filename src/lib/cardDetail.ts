@@ -1,5 +1,5 @@
-// Helper murni untuk halaman detail kartu (tanpa React, mudah diuji).
-// Semua nilai dari DB dianggap DATA: anchor hanya untuk skema http(s).
+// Pure helpers for the card detail page (no React, easy to test).
+// Every value from the DB is treated as DATA: anchors only for http(s) schemes.
 
 export interface BodyPart { kind: "text" | "url"; v: string }
 
@@ -9,7 +9,7 @@ export function clampN(raw: unknown, max = 10, def = 3): number {
   return Math.min(Math.floor(n), max);
 }
 
-/** Link pesan Telegram. Username → t.me/<chat>/<id>; id numerik → t.me/c/<tanpa -100>/<id>. */
+/** Telegram message link. Username → t.me/<chat>/<id>; numeric id → t.me/c/<without -100>/<id>. */
 export function tgMessageLink(chat: string | null | undefined, msgId: number | null | undefined): string {
   const c = String(chat ?? "").trim();
   const id = Number(msgId ?? 0);
@@ -22,14 +22,14 @@ export function tgMessageLink(chat: string | null | undefined, msgId: number | n
   return `https://t.me/${c}/${id}`;
 }
 
-/** Link grup publik. Grup numerik/privat → "" (butuh login, jangan janjikan). */
+/** Public group link. Numeric/private group → "" (needs login, do not promise it). */
 export function tgGroupLink(chat: string | null | undefined): string {
   const c = String(chat ?? "").trim();
   if (!c || !/^[A-Za-z][A-Za-z0-9_]{3,}$/.test(c)) return "";
   return `https://t.me/${c}`;
 }
 
-/** Pecah body jadi teks + URL. Hanya http(s) yang jadi URL; tanda baca ekor dipindah ke teks. */
+/** Split the body into text + URLs. Only http(s) becomes a URL; trailing punctuation moves into the text. */
 export function splitBodyLinks(body: string | null | undefined): BodyPart[] {
   const src = String(body ?? "");
   if (!src) return [];
@@ -53,10 +53,10 @@ export function splitBodyLinks(body: string | null | undefined): BodyPart[] {
   return out;
 }
 
-/** Host pendek untuk label tautan; fallback potongan teks. */
+/** Short host for the link label; falls back to a text slice. */
 export function shortHost(url: string, fallback = 24): string {
-  // Label pendek HARUS kelihatan dipotong (ellipsis) — tanpa itu, "…and-u"
-  // terbaca seperti URL utuh padahal terklip (temuan audit visual 3 Des).
+  // The short label MUST look truncated (ellipsis) — without it, "…and-u"
+  // reads like a whole URL while clipped (visual audit finding, 3 Dec).
   const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   try {
     const u = new URL(url);

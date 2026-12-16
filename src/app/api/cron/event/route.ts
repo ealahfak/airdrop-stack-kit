@@ -3,16 +3,16 @@ import db from "@/lib/db";
 import { todayWIB } from "@/lib/day";
 
 // Log status cron per project (Bearer) — dipanggil runner/hat-exec.
-// ok = diam (counter doang), fail = muncul notif di kartu (merah) sampai sukses berikutnya.
+// ok = silent (counter only), fail = a notice appears on the card (red) until the next success.
 export async function POST(req: Request) {
   const { project, cron_name, status, detail } = (await req.json().catch(() => ({}))) as {
     project?: string; cron_name?: string; status?: string; detail?: string;
   };
   if (!project?.trim() || !cron_name?.trim() || !["ok", "fail"].includes(status ?? "")) {
-    return NextResponse.json({ error: "project + cron_name + status(ok|fail) wajib" }, { status: 400 });
+    return NextResponse.json({ error: "project + cron_name + status(ok|fail) required" }, { status: 400 });
   }
-  // Runner mengirim slug workspace ("titan-exchange") atau nama ("Titan Exchange");
-  // dulu cuma name yang dicocokkan → 404 senyap untuk semua slug.
+  // The runner sends the workspace slug ("titan-exchange") or the name ("Titan Exchange");
+  // only the name used to be matched → a silent 404 for every slug.
   const key = project.trim();
   const p = db.prepare(
     "SELECT id FROM projects WHERE lower(name)=lower(?) OR lower(name)=lower(?) OR lower(workspace)=lower(?) OR lower(workspace) LIKE lower(?)"

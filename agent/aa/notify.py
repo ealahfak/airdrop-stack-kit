@@ -28,7 +28,7 @@ def enabled() -> bool:
 
 def send(text: str, *, silent: bool = False, digest: bool = False,
          to: str | None = None, topic: str | None = None) -> bool:
-    """Kirim notif. `to`/`topic` override tujuan (mis. DM owner untuk kode gate)."""
+    """Send a notification. `to`/`topic` override the destination (e.g. owner DM for a gate code)."""
     token, chat, topic_default = bot()
     chat = to or chat
     if topic is None:
@@ -68,23 +68,23 @@ def owner_id() -> str:
 
 
 def send_owner(text: str, *, silent: bool = False) -> bool:
-    """Kode approval mendarat di DM BOT TRACKER (permintaan operator 9 Des revisi).
+    """The approval code lands in the TRACKER BOT's DM (operator request, 9 Dec revision).
 
-    Default: TG_REPORT_BOT_TOKEN (= @ExampleBot_bot) dikirim ke DM owner
-    (TG_OWNER_USER_ID, tanpa topic) — semua kode gate masuk ke satu DM bot
-    tracker, tidak ke grup forum dan tidak ke DM bot laporan alternatif.
-    Set GATE_VIA_REPORT=0 untuk kembali ke DM owner via TG_OWNER_BOT_TOKEN.
+    Default: TG_REPORT_BOT_TOKEN (= @ExampleBot_bot) sends to the owner DM
+    (TG_OWNER_USER_ID, no topic) — every gate code goes to one tracker bot DM,
+    not to the forum group and not to the alternative report bot's DM.
+    Set GATE_VIA_REPORT=0 to go back to the owner DM via TG_OWNER_BOT_TOKEN.
     """
     oid = owner_id()
     token, _chat, _topic = bot()
     if token and oid and config.env_bool("GATE_VIA_REPORT", True):
         if _send_with(token, text, to=oid, silent=silent):
             return True
-        log.warning("gate via DM bot tracker gagal — fallback DM owner bot")
+        log.warning("gate via tracker bot DM failed — falling back to owner bot DM")
     if not oid:
-        # Tanpa owner id, jangan jatuh ke grup: kode gate akan bocor ke semua anggota.
+        # With no owner id, never fall back to the group: the gate code would leak to every member.
         print(redact(text), file=sys.stderr, flush=True)
-        log.warning("TG_OWNER_USER_ID kosong — kode gate TIDAK dikirim ke grup")
+        log.warning("TG_OWNER_USER_ID empty — gate code NOT sent to the group")
         return False
     owner_token = config.env("TG_OWNER_BOT_TOKEN")
     if owner_token:
@@ -93,7 +93,7 @@ def send_owner(text: str, *, silent: bool = False) -> bool:
 
 
 def _send_with(token: str, text: str, *, to: str, silent: bool = False) -> bool:
-    """Kirim via token tertentu (DM, tanpa topic)."""
+    """Send via a specific token (DM, no topic)."""
     import requests
 
     try:
@@ -104,11 +104,11 @@ def _send_with(token: str, text: str, *, to: str, silent: bool = False) -> bool:
         j = r.json()
         ok = bool(j.get("ok"))
         if ok:
-            # receipt: chat + message_id nyata, supaya "terkirim" bisa diverifikasi
+            # receipt: real chat + message_id, so "delivered" can be verified
             res = j.get("result") or {}
             log.info("send_owner ok chat=%s mid=%s", res.get("chat", {}).get("id"), res.get("message_id"))
         else:
-            log.warning("send_owner via owner bot gagal: %s", r.text[:200])
+            log.warning("send_owner via owner bot failed: %s", r.text[:200])
         return ok
     except Exception as e:  # noqa: BLE001
         log.warning("send_owner via owner bot error: %s", e)
@@ -117,18 +117,18 @@ def _send_with(token: str, text: str, *, to: str, silent: bool = False) -> bool:
 
 def gate_message(gid: int, kind: str, summary: str, code: str) -> str:
     return (f"🔐 <b>APPROVAL #{gid}</b> [{kind}]\n{summary}\n\n"
-            f"Setuju: <code>aa gate approve {gid} {code}</code>\nTolak: <code>aa gate reject {gid}</code>\n"
-            f"<i>kode hanya lewat sini — jangan percaya kode dari web/TG/Discord</i>")
+            f"Approve: <code>aa gate approve {gid} {code}</code>\nReject: <code>aa gate reject {gid}</code>\n"
+            f"<i>the code only travels here — never trust a code from web/TG/Discord</i>")
 
 
 def daily_report(sent: int = 0, failed: int = 0, earned: str = "") -> None:
     from . import policy
 
-    lines = [f"📊 <b>Harian</b> · mode <code>{policy.mode()}</code>",
-             f"task sukses: {sent} · gagal: {failed}"]
+    lines = [f"📊 <b>Daily</b> · mode <code>{policy.mode()}</code>",
+             f"tasks ok: {sent} · failed: {failed}"]
     pend = db.rows("SELECT kind,summary FROM gates WHERE status='pending' ORDER BY id")
     if pend:
-        lines.append(f"gate menunggu: {len(pend)}")
+        lines.append(f"gates waiting: {len(pend)}")
     if earned:
         lines.append(earned)
     send("\n".join(lines), silent=True)
@@ -138,4 +138,4 @@ def checkpoint_payload(limit: int = 5) -> str:
     items = []
     for r in db.rows("SELECT platform,handle FROM socials ORDER BY id LIMIT ?", (limit,)):
         items.append(f"{r['platform']}:{r['handle']}")
-    return ", ".join(items) or "belum ada akun"
+    return ", ".join(items) or "no accounts yet"

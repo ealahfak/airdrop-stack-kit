@@ -1,19 +1,19 @@
-// Satu sumber "hari ini" untuk seluruh app (P1-20).
-// Operator TZ = Asia/Jakarta (WIB, UTC+7). Cron/runner lain TZ bebas → kirim `day` eksplisit.
+// One source of "today" for the whole app (P1-20).
+// Operator TZ = Asia/Jakarta (WIB, UTC+7). Other crons/runners have a free TZ → send `day` explicitly.
 export const WIB_OFFSET_MS = 7 * 3600_000;
 
-/** Tanggal WIB format YYYY-MM-DD untuk sebuah instant. */
+/** WIB date as YYYY-MM-DD for a given instant. */
 export function todayWIB(now: number = Date.now()): string {
   return new Date(now + WIB_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/** Geser tanggal (YYYY-MM-DD) sebanyak n hari; boleh negatif. */
+/** Shift a date (YYYY-MM-DD) by n days; negative allowed. */
 export function shiftWIBDay(day: string, n: number): string {
   const t = Date.parse(`${day}T00:00:00Z`) + n * 86_400_000;
   return new Date(t).toISOString().slice(0, 10);
 }
 
-/** Senin (WIB) dari tanggal tertentu — dipakai freq 'weekly'. */
+/** Monday (WIB) of a given date — used by freq 'weekly'. */
 export function weekStartOf(day: string = todayWIB()): string {
   const dow = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Minggu
   return shiftWIBDay(day, -((dow + 6) % 7)); // Senin = 0
@@ -21,7 +21,7 @@ export function weekStartOf(day: string = todayWIB()): string {
 
 export type Freq = "once" | "daily" | "weekly";
 
-/** Task dianggap selesai pada siklus berjalan? once = permanen, weekly = sejak Senin. */
+/** Is the task done for the current cycle? once = permanent, weekly = since Monday. */
 export function taskDone(freq: string, lastDone: string | null, today: string = todayWIB()): boolean {
   if (!lastDone) return false;
   if (freq === "once") return true;
@@ -29,19 +29,19 @@ export function taskDone(freq: string, lastDone: string | null, today: string = 
   return lastDone === today;
 }
 
-/** Normalisasi input `day`; balik null kalau bukan YYYY-MM-DD. */
+/** Normalise the `day` input; returns null when it is not YYYY-MM-DD. */
 export function parseDay(v: unknown): string | null {
   return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 }
 
 /**
- * Batas window satu hari WIB sebagai instant UTC ISO — untuk query kolom timestamp.
+ * One WIB day's window bounds as UTC ISO instants — for timestamp column queries.
  *
- * JANGAN banding prefix string: `updated_at` menyimpan UTC (`...T17:30:00Z`), jadi
- * `LIKE '2026-11-29%'` melewatkan kartu 29 Nov 00:30 WIB (28 Nov 17:30Z) dan
- * `LIKE '2026-11-28%'` justru memasukkannya ke hari yang salah. SQLite `date(x,'utc')`
- * juga tidak bisa diandalkan (tergantung TZ proses). Window + julianday menghormati
- * offset eksplisit di nilai, jadi satu-satunya jalur yang benar.
+ * Do NOT compare string prefixes: `updated_at` stores UTC (`...T17:30:00Z`), so
+ * `LIKE '2026-11-29%'` misses the 29 Nov 00:30 WIB card (28 Nov 17:30Z) and
+ * `LIKE '2026-11-28%'` files it under the wrong day. SQLite `date(x,'utc')`
+ * cannot be trusted either (it depends on the process TZ). Window + julianday honour
+ * the explicit offset in the value, so it is the only correct path.
  */
 export function wibDayWindow(day: string = todayWIB()): { start: string; end: string } {
   const startMs = Date.parse(`${day}T00:00:00+07:00`);
@@ -51,7 +51,7 @@ export function wibDayWindow(day: string = todayWIB()): { start: string; end: st
   };
 }
 
-/** SQL predicate + params untuk "kolom timestamp jatuh di hari WIB ini". */
+/** SQL predicate + params for "the timestamp column falls on this WIB day". */
 export function wibDaySql(col: string, day: string = todayWIB()): { sql: string; params: [string, string] } {
   const { start, end } = wibDayWindow(day);
   return {

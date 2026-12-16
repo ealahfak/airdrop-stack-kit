@@ -33,7 +33,7 @@ from .. import config, db
 from ..jsonio import Denied
 
 PLATFORMS = ("generic", "galxe", "zealy", "layer3", "questn", "intract", "custom")
-# Langkah yang tak boleh dibuat LLM: eval/api bypass origin, sisanya pindah dana.
+# Steps the LLM may not author: eval/api bypass the origin, the rest move funds.
 LLM_FORBIDDEN = {"eval", "api", "upload", "sign", "tx", "deploy"}
 
 STEP_KEYS = {
@@ -43,9 +43,9 @@ STEP_KEYS = {
     "type": dict, "press": str, "select": dict, "scroll": int, "wait": (int, float),
     "assert_text": str, "screenshot": str, "eval": str, "faucet": dict, "tx": dict,
     "deploy": dict, "checkin": str, "manual": str, "dismiss": bool,
-    # Overlay/consent primitif. `dismiss` hanya menutup cookie; situs nyata juga punya
-    # Terms of use dan modal login yang menutupi tombol — tanpa primitif ini template
-    # harus menulis `eval` sendiri dan sering salah sasaran.
+    # Overlay/consent primitives. `dismiss` only closes cookies; real sites also have
+    # Terms of use and login modals covering the buttons — without these primitives a template
+    # must write its own `eval` and often misses the target.
     "accept_terms": (bool, str, dict), "dismiss_overlays": bool, "click_topmost": str, "upload": dict,
     "sleep_rand": list, "sign": dict, "api": dict, "if_text": dict, "back": bool,
 }
@@ -56,8 +56,8 @@ REQUIRED = {"id", "url", "steps"}
 # Outcome contract. `verify: none` = proof is the tx receipt, not the page.
 # `verify: {selector: css}` / `{js: expr}` = the template points at the real signal
 # instead of hoping a generic word appears.
-# `verify: proof` = kerja terjadi di luar halaman (SDK/HTTP); custom step yang
-# menyatakan `verified` setelah bukti on-chain-nya dikonfirmasi.
+# `verify: proof` = the work happens off-page (SDK/HTTP); a custom step
+# that declares `verified` once its on-chain proof is confirmed.
 VERIFY_MODES = ("auto", "none", "tx", "proof")
 # Top-level keys the runner actually reads. Anything else is a typo that would
 # silently do nothing (a misspelled `maxfail` never blocked a quest).
@@ -66,15 +66,15 @@ KNOWN_KEYS = REQUIRED | {
     "verify", "done_markers", "blocked_markers", "project", "score", "notes", "tags",
     # pacing: how hard to try before calling a step failed
     "step_attempts", "step_timeout", "backoff",
-    # LLM recovery (opt-in): label tombol berubah → LLM pilih dari kandidat DOM.
-    # Hanya untuk step click; wallet/sign/tx tidak pernah.
+    # LLM recovery (opt-in): the button label changed → the LLM picks from the DOM candidates.
+    # Only for click steps; never wallet/sign/tx.
     "allow_llm_retry",
-    # engine browser per quest: "camoufox" (Firefox stealth, tanpa ekstensi wallet)
+    # per-quest browser engine: "camoufox" (Firefox stealth, no wallet extension)
     "engine",
-    # budget per kartu (RANCANGAN-budget-fleksibel): cap token yang menyesuaikan template
+    # per-card budget (RANCANGAN-budget-fleksibel): a token cap that adapts to the template
     "budget",
-    # halaman yang compositor-nya pegged → screenshot final selalu timeout
-    # (CITIZENS 9 Des). Skip ad.after screenshot; bukti = verify + proof_mode=text.
+    # pages whose compositor is pegged → the final screenshot always times out
+    # (CITIZENS 9 Dec). Skip the ad.after screenshot; proof = verify + proof_mode=text.
     "no_screenshot",
 }
 
@@ -97,7 +97,7 @@ def validate(q: dict) -> list[str]:
     if q.get("chain"):
         from .. import policy
 
-        # `auto` diselesaikan saat run (chain_map per origin); jangan tolak di validasi.
+        # `auto` is resolved at run time (chain_map per origin); do not reject it during validation.
         if q["chain"] != "auto" and q["chain"] not in (policy.cfg().get("chains") or {}):
             errs.append(f"chain {q['chain']} not in policy.yaml")
     if q.get("verify") is not None:
@@ -278,41 +278,41 @@ def steps_from_probe(probe: dict, platform: str = "generic") -> tuple[list, list
     """T6: generate quest steps from a page snapshot via LLM (opt-in --gen).
 
     Returns (steps, warnings). warnings non-empty → caller may fall back to scaffold.
-    Nol LLM / parse gagal / nol step valid → scaffold (jangan pernah hard-fail).
+    No LLM / parse failure / zero valid steps → scaffold (never hard-fail).
     """
     from .. import humanize
 
     if not humanize.llm_available() or not humanize.func_on("dsl"):
-        return [], ["LLM tidak tersedia — pakai scaffold"]
+        return [], ["LLM not available — using scaffold"]
     title = (probe.get("title") or "")[:120]
     fields = probe.get("fields") or []
     text = (probe.get("text") or "")[:1500]
-    field_bul = "\n".join(f"- {f}" for f in fields[:25]) or "- (nol field terdeteksi)"
+    field_bul = "\n".join(f"- {f}" for f in fields[:25]) or "- (no fields detected)"
     prompt = (
-        "Buat quest airdrop untuk automator. Halaman:\n"
+        "Write airdrop quest steps for an automator. Page:\n"
         f"URL: {probe.get('url') or ''}\nTitle: {title}\nForm fields:\n{field_bul}\n"
-        f"Text fragmen:\n{text[:800]}\n\n"
-        "Task: tulis daftar step (list YAML) yang mengerjakan quest ini. Verb yang boleh:\n"
+        f"Text fragment:\n{text[:800]}\n\n"
+        "Task: write the list of steps (YAML list) that completes this quest. Allowed verbs:\n"
         "goto, dismiss, accept_terms, dismiss_overlays, click, click_optional, fill, form, "
         "wallet, switch, type, press, select, scroll, wait, sleep_rand, assert_text, screenshot, "
         "checkin, manual.\n"
-        "Aturan: mulai dengan goto; pakai click dengan teks label tombol (bukan selector gemuk); "
-        "wallet: connect kalau ada connect wallet; akhiri dengan screenshot atau assert_text "
-        "kalau ada penanda selesai; step yang butuh manusia → manual. Jawab YAML list saja, "
-        "tanpa markdown fence, tanpa penjelasan."
+        "Rules: start with goto; use click with the button label text (not a bloated selector); "
+        "wallet: connect if there is a connect wallet; end with screenshot or assert_text "
+        "if there is a completion marker; steps needing a human → manual. Answer with the YAML list only, "
+        "no markdown fence, no explanation."
     )
     out = humanize.llm(prompt, system=("You write quest YAML steps for an airdrop automator. "
                                        "Reply with the steps list only."),
                        max_tokens=1800, temperature=0.2)
     if not out:
-        return [], ["LLM tidak membalas — pakai scaffold"]
+        return [], ["LLM did not answer — using scaffold"]
     try:
         y = yaml.safe_load(out)
     except Exception as e:  # noqa: BLE001
-        return [], [f"parse YAML LLM gagal ({type(e).__name__}) — pakai scaffold"]
+        return [], [f"LLM YAML parse failed ({type(e).__name__}) — using scaffold"]
     steps = y if isinstance(y, list) else (y.get("steps") if isinstance(y, dict) else None)
     if not isinstance(steps, list):
-        return [], ["output LLM bukan list step — pakai scaffold"]
+        return [], ["LLM output is not a step list — using scaffold"]
     valid = []
     for raw in steps:
         if not isinstance(raw, dict):
@@ -336,8 +336,8 @@ def steps_from_probe(probe: dict, platform: str = "generic") -> tuple[list, list
         if key in STEP_KEYS and isinstance(val, STEP_KEYS[key]):
             valid.append({key: val})
     if not valid:
-        return [], ["LLM nol step valid — pakai scaffold"]
-    # jaga struktur selalu jalan: urutkan goto di depan
+        return [], ["LLM produced no valid steps — using scaffold"]
+    # keep the structure always runnable: sort the goto steps to the front
     non_goto = [s for s in valid if next(iter(s)) != "goto"]
     gotos = [s for s in valid if next(iter(s)) == "goto"]
     final = (gotos or [{"goto": probe.get("url") or ""}]) + non_goto

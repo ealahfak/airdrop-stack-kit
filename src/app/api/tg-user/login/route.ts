@@ -5,7 +5,7 @@ import db from "@/lib/db";
 import { userbotConfigured, saveSession, deleteSession } from "@/lib/tgUser";
 
 // Login flow userbot (port v1): step1 {phone} → kode; step2 {phone, code} → (2FA?);
-// step2b {phone, password} → selesai. In-memory pending, single-user app.
+// step2b {phone, password} → done. In-memory pending state, single-user app.
 interface PendingLogin {
   phone: string;
   client: TelegramClient;
@@ -22,11 +22,11 @@ const API_ID = Number(process.env.TG_API_ID ?? 0);
 const API_HASH = process.env.TG_API_HASH ?? "";
 
 const AUTH_ERRORS: Record<string, string> = {
-  PHONE_CODE_INVALID: "Kode salah. Kirim kode baru lagi.",
-  PHONE_CODE_EXPIRED: "Kode kedaluwarsa. Kirim kode baru.",
-  PHONE_NUMBER_INVALID: "Nomor HP tidak valid — format internasional, mis. +628…",
-  PHONE_NUMBER_BANNED: "Nomor ini di-ban Telegram.",
-  SESSION_PASSWORD_NEEDED: "Butuh password 2FA.",
+  PHONE_CODE_INVALID: "Wrong code. Send a new code.",
+  PHONE_CODE_EXPIRED: "Code expired. Send a new code.",
+  PHONE_NUMBER_INVALID: "Invalid phone number — international format, e.g. +628…",
+  PHONE_NUMBER_BANNED: "This number is banned by Telegram.",
+  SESSION_PASSWORD_NEEDED: "2FA password required.",
 };
 
 function teardown(p?: PendingLogin) {
@@ -74,7 +74,7 @@ function beginLogin(phone: string): PendingLogin {
 
 function errText(p?: PendingLogin | null): string {
   const code = p?.lastError?.errorMessage;
-  return (code && AUTH_ERRORS[code]) || p?.lastError?.message || "Login gagal — minta kode baru.";
+  return (code && AUTH_ERRORS[code]) || p?.lastError?.message || "Login failed — request a new code.";
 }
 
 const withTimeout = <T,>(pr: Promise<T>, ms: number) =>
@@ -82,7 +82,7 @@ const withTimeout = <T,>(pr: Promise<T>, ms: number) =>
 
 export async function POST(req: Request) {
   if (!userbotConfigured()) {
-    return NextResponse.json({ error: "Isi TG_API_ID/TG_API_HASH dulu (.env vault)" }, { status: 400 });
+    return NextResponse.json({ error: "Set TG_API_ID/TG_API_HASH first (.env vault)" }, { status: 400 });
   }
   const body = (await req.json().catch(() => ({}))) as { phone?: string; code?: string; password?: string };
   const phone = (body.phone ?? "").trim();
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
       teardown(p);
       return NextResponse.json({ ok: true, step: "done" });
     }
-    if (!phone) return NextResponse.json({ error: "Nomor HP wajib" }, { status: 400 });
+    if (!phone) return NextResponse.json({ error: "Phone number required" }, { status: 400 });
     if (p) teardown(p);
     const fresh = beginLogin(phone);
     await new Promise((resolve) => {
@@ -134,7 +134,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ok: true, step: "code_sent" });
   } catch (e) {
-    const msg = (e as Error).message === "timeout" ? "Waktu habis — coba lagi" : ((e as Error).message ?? "login gagal");
+    const msg = (e as Error).message === "timeout" ? "Timed out — try again" : ((e as Error).message ?? "login failed");
     teardown(pending.__hat_pending);
     return NextResponse.json({ error: msg }, { status: 400 });
   }

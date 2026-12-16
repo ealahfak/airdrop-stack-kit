@@ -1,12 +1,12 @@
-/** Verifikasi Telegram WebApp initData (HMAC-SHA256 bot token).
- *  Dipakai buat SIDIK JARI akun (binding cookie login) — BUKAN bypass auth:
- *  tanpa cookie valid, initData sendirian nggak ngasih akses. */
+/** Verify Telegram WebApp initData (HMAC-SHA256 bot token).
+ *  Used as the account FINGERPRINT (login cookie binding) — NOT an auth bypass:
+ *  without a valid cookie, initData alone grants no access. */
 
 
 
-/** Verifikasi initData Telegram WebApp (HMAC-SHA256 token bot).
- *  Token opsional — default TELEGRAM_BOT_TOKEN; host publik pakai token bot
- *  publik (TELEGRAM_PUBLIC_BOT_TOKEN) biar initData dari bot lain ditolak. */
+/** Verify Telegram WebApp initData (HMAC-SHA256 bot token).
+ *  Token optional — defaults to TELEGRAM_BOT_TOKEN; a public host uses the public
+ *  bot token (TELEGRAM_PUBLIC_BOT_TOKEN) so initData from other bots is rejected. */
 export async function verifyTelegramInitData(
   initData: string,
   botToken?: string,
@@ -38,8 +38,8 @@ export async function verifyTelegramInitData(
   const sig = await crypto.subtle.sign("HMAC", dataKey, enc.encode(dcs));
   const hex = [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
   if (hex !== hash) return { ok: false, userId: null };
-  // Anti-replay (2 Des): initData tanpa batas umur = string yang bocor sekali
-  // berlaku selamanya. Telegram selalu mengirim auth_date (unix detik).
+  // Anti-replay (2 Dec): initData with no age limit = a string that leaks once
+  // and stays valid forever. Telegram always sends auth_date (unix seconds).
   const authDate = Number(params.get("auth_date"));
   if (!Number.isFinite(authDate) || authDate <= 0) return { ok: false, userId: null };
   const age = Math.floor(Date.now() / 1000) - authDate;
@@ -54,8 +54,8 @@ export async function verifyTelegramInitData(
   return { ok: true, userId };
 }
 
-/** Gate akun: HANYA user id ini yang boleh lewat jalur initData.
- *  Kosong = jalur initData mati total (fail-closed) — bukan "semua boleh". */
+/** Account gate: ONLY these user ids may use the initData path.
+ *  Empty = the initData path is completely dead (fail-closed) — not "everyone allowed". */
 export function allowedTelegramId(): string | null {
   const v = (process.env.TELEGRAM_ALLOWED_ID ?? "").trim();
   return v || null;

@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 
-// Tab AA Daily — kartu ber-ulang yang dikerjakan AA (daily: true + cooldown_hours).
-// Beda dari tab Agent: Agent = antrean eksekusi (kartu acc apa pun), di sini hanya
-// kartu yang memang berulang, dan tiap kartu menampilkan daftar task project-nya.
+// AA Daily tab — recurring cards AA works (daily: true + cooldown_hours).
+// Different from the Agent tab: Agent = the execution queue (any acc card), here only
+// genuinely recurring cards, and each card shows its project's task list.
 
 interface Task { id: number; title: string; freq: string; kind: string | null; last_done_date: string | null }
 interface Card {
@@ -22,18 +22,18 @@ export default function AaDailyTab() {
     fetch("/api/aa-daily").then((r) => r.json()).then((d) => setCards(d.cards ?? [])).catch(() => setCards([]));
   }, []);
 
-  if (!cards) return <div className="enter mt-16 text-center text-sm text-dim">manggil kartu harian…</div>;
+  if (!cards) return <div className="enter mt-16 text-center text-sm text-dim">loading daily cards…</div>;
   if (!cards.length)
     return (
       <div className="enter mt-16 text-center text-sm text-dim">
-        belum ada kartu harian. Template dengan <code>daily: true</code> yang kartunya ACC akan muncul di sini.
+        no daily cards yet. Templates with <code>daily: true</code> whose cards are ACC-ed will show up here.
       </div>
     );
 
   return (
     <div className="enter space-y-3">
       <div className="rounded-xl border border-line bg-panel px-4 py-2.5 text-xs text-dim">
-        {cards.length} kartu berulang · dikerjakan AA lewat cron <b className="text-ink">hat-exec</b> (cek tiap 15 menit, jalan sesuai cooldown)
+        {cards.length} kartu berulang · dikerjakan AA lewat cron <b className="text-ink">hat-exec</b> (checks every 15 minutes, runs on its cooldown)
       </div>
 
       {cards.map((c) => (
@@ -42,7 +42,7 @@ export default function AaDailyTab() {
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-ink">#{c.id} {c.name}</div>
               <div className="mt-0.5 text-xs text-dim">
-                {c.project_name ? `project: ${c.project_name}` : "⚠️ belum tertaut project"}
+                {c.project_name ? `project: ${c.project_name}` : "⚠️ not linked to a project yet"}
                 {c.quest_type ? ` · ${c.quest_type}` : ""}{c.tier ? ` · ${c.tier}` : ""}
               </div>
             </div>
@@ -52,8 +52,8 @@ export default function AaDailyTab() {
           </div>
 
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-dim">
-            <span>⏳ {c.daily_at ? `jadwal ${c.daily_at} WIB` : `cooldown ${c.cooldown_h}j`}</span>
-            {c.due_in_h > 0 ? <span className="text-signal">tunggu {c.due_in_h}j lagi</span> : <span className="text-moss">siap jalan tick berikutnya</span>}
+            <span>⏳ {c.daily_at ? `schedule ${c.daily_at} WIB` : `cooldown ${c.cooldown_h}j`}</span>
+            {c.due_in_h > 0 ? <span className="text-signal">wait {c.due_in_h}h more</span> : <span className="text-moss">ready for the next tick</span>}
             {c.last_done && (
               <span>
                 terakhir{" "}
@@ -88,7 +88,7 @@ export default function AaDailyTab() {
                 ))}
               </ul>
             ) : (
-              <div className="mt-1 text-xs text-alert">belum ada task — tambah task harian supaya project ikut tampil di Garapan</div>
+              <div className="mt-1 text-xs text-alert">no task yet — add a daily task so the project shows up in Jobs</div>
             )}
           </div>
         </div>

@@ -65,19 +65,19 @@ def today() -> str:
 
 
 def _migrate(con: sqlite3.Connection) -> None:
-    """Migrasi aditif + idempoten, dijalankan tiap koneksi (murah)."""
+    """Additive, idempotent migrations, run on every connection (cheap)."""
     cols = {r["name"] for r in con.execute("PRAGMA table_info(gates)")}
     if "code" in cols:
-        # Kode approval TIDAK boleh tersimpan plaintext — cukup code_hash.
+        # An approval code must NOT be stored in plaintext — code_hash is enough.
         con.execute("UPDATE gates SET code=NULL WHERE code IS NOT NULL")
         con.execute("ALTER TABLE gates DROP COLUMN code")
         con.commit()
-    # quests.fails — hitungan kegagalan berturut, dipakai max_fail (dulu dead config).
+    # quests.fails — consecutive failure count, used by max_fail (was dead config).
     qcols = {r["name"] for r in con.execute("PRAGMA table_info(quests)")}
     if "fails" not in qcols:
         con.execute("ALTER TABLE quests ADD COLUMN fails INTEGER DEFAULT 0")
         con.commit()
-    # DB memuat sesi/handle: 0600 + sidecar WAL, apa pun umask pemanggil.
+    # The DB holds sessions/handles: 0600 + WAL sidecars, whatever the caller's umask.
     for suffix in ("", "-wal", "-shm"):
         try:
             os.chmod(str(DB_PATH) + suffix, 0o600)
@@ -88,8 +88,8 @@ def _migrate(con: sqlite3.Connection) -> None:
 def db() -> sqlite3.Connection:
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
-    # FK: skema ini tidak mendeklarasikan REFERENCES, jadi ON = no-op hari ini —
-    # dipasang supaya tabel ber-FK yang ditambahkan nanti langsung ditegakkan.
+    # FK: this schema declares no REFERENCES, so ON = a no-op today — it is set so that
+    # FK-bearing tables added later are enforced immediately.
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
     _migrate(con)
@@ -167,25 +167,25 @@ def identities(active_only: bool = True) -> list[dict]:
 
 
 def add_wallet(identity_id: str, chain: str, address: str, label: str, kind: str = "hd") -> None:
-    """Catat wallet.
+    """Record a wallet.
 
-    Default `kind="hd"` — wallet hasil derivasi HD milik identity. Dulu default
-    `"burner"`, sehingga SEMUA wallet HD tercatat sebagai burner dan
-    `db.wallets()` (yang menyembunyikan burner) mengembalikan list kosong:
-    `aa wallet list` kosong padahal wallet ada, dan `deploy`/`campaign` gagal
-    dengan "no wallet". Burner asli dibuat eksplisit oleh modul burner.
+    Default `kind="hd"` — a wallet derived from the identity's HD seed. The default used
+    to be `"burner"`, so EVERY HD wallet was recorded as a burner and
+    `db.wallets()` (which hides burners) returned an empty list:
+    `aa wallet list` came back empty though the wallet existed, and `deploy`/`campaign`
+    failed with "no wallet". Real burners are created explicitly by the burner module.
     """
     execute("INSERT OR IGNORE INTO wallets(identity_id,chain,address,label,kind,created_at) VALUES(?,?,?,?,?,?)",
             (identity_id, chain, address, label, kind, now()))
 
 
 def wallets(identity_id: str, chain: str | None = None, *, include_burner: bool = False) -> list[dict]:
-    """Wallet milik satu identity.
+    """Wallets belonging to one identity.
 
-    `include_burner=False` (default) MENYEMBUNYIKAN burner bawaan aa. Aturan
-    operator: wallet hanya lewat wallet-management, jadi burner tidak boleh
-    terpanggil diam-diam saat mengerjakan project. Burner hanya ikut kalau
-    pemanggil memintanya eksplisit — smoke test atau project yang meragukan.
+    `include_burner=False` (default) HIDES the aa built-in burner. Operator rule:
+    wallets go through wallet-management only, so a burner must never be picked up
+    silently while working a project. A burner is only included when the caller
+    asks for it explicitly — a smoke test, or a project of doubtful provenance.
     """
     where = "identity_id=?"
     args: list = [identity_id]
@@ -193,9 +193,9 @@ def wallets(identity_id: str, chain: str | None = None, *, include_burner: bool 
         where += " AND chain=?"
         args.append(chain)
     if not include_burner:
-        # LIKE 'burner%' menangkap 'burner' DAN 'burner-archived' — jangan pakai
-        # kind!='burner', karena varian ber-suffix akan lolos dan burner kembali
-        # terpanggil diam-diam.
+        # LIKE 'burner%' catches 'burner' AND 'burner-archived' — do not use
+        # kind!='burner', because the suffixed variant slips through and the burner gets
+        # picked up silently again.
         where += " AND kind NOT LIKE 'burner%'"
     return rows(f"SELECT * FROM wallets WHERE {where} ORDER BY id", tuple(args))
 
@@ -210,10 +210,10 @@ def social(identity_id: str, platform: str) -> dict | None:
 
 
 def socials_of(identity_id: str) -> dict[str, dict]:
-    """Semua akun social yang TERDAFTAR untuk satu identity, key = platform.
+    """Every REGISTERED social account for one identity, key = platform.
 
-    `identities` tidak punya kolom `socials` — pembacaan status WAJIB lewat tabel
-    `socials`, bukan lewat row identity (bug lama: session.status() selalu false).
+    `identities` has no `socials` column — status MUST be read from the `socials`
+    table, not from the identity row (old bug: session.status() was always false).
     """
     return {r["platform"]: r for r in rows(
         "SELECT platform,handle,status,meta,created_at FROM socials WHERE identity_id=?",
@@ -237,8 +237,8 @@ def set_social(identity_id: str, platform: str, handle: str, *, status: str = "a
     except Exception:  # noqa: BLE001
         old = {}
     old.update(meta or {})
-    # handle kosong = "tidak tahu", BUKAN "hapus". Dulu probe tanpa handle
-    # (mis. `aa session check x`) menimpa handle yang sudah benar dengan "".
+    # An empty handle = "unknown", NOT "delete". A handle-less probe used to
+    # (e.g. `aa session check x`) overwrite a correct handle with "".
     keep = (handle or "").strip() or (cur.get("handle") or "")
     execute("UPDATE socials SET handle=?, status=?, meta=? WHERE id=?",
             (keep, status, json.dumps(old), cur["id"]))
@@ -255,8 +255,8 @@ def email_of(identity_id: str) -> dict | None:
 
 # ---------- spend ----------
 def add_spend(chain: str, wallet: str, wei: int) -> None:
-    # Baris token memakai `wallet = "<label>#<0xtoken>"` (satuan token mentah, bukan wei);
-    # konsumen yang menjumlah wei native WAJIB memfilter '%#%' (lihat src/lib/evidence.ts).
+    # Token rows use `wallet = "<label>#<0xtoken>"` (raw token units, not wei);
+    # consumers summing native wei MUST filter out '%#%' (see src/lib/evidence.ts).
     d = today()
     cur = int(scalar("SELECT wei FROM spend WHERE day=? AND chain=? AND wallet=?", (d, chain, wallet), 0) or 0)
     execute("INSERT OR REPLACE INTO spend VALUES(?,?,?,?)", (d, chain, wallet, str(cur + wei)))
@@ -273,7 +273,7 @@ def record_checkin(project: str, ok: bool, proof: dict | None = None) -> None:
 
 
 def bump_fail(qid: str, reset: bool = False) -> int:
-    """Naikkan (atau reset) hitungan gagal berturut untuk satu quest. Return nilai baru."""
+    """Bump (or reset) the consecutive failure count for one quest. Returns the new value."""
     if reset:
         execute("UPDATE quests SET fails=0, updated_at=? WHERE id=?", (now(), qid))
         return 0

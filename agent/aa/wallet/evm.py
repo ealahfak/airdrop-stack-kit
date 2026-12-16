@@ -69,11 +69,11 @@ def import_mnemonic(identity_id: str, mnemonic: str, count: int = 1) -> list[dic
 def resolve(identity_id: str, ref: str) -> dict:
     """Find a wallet by label, address or 'first'.
 
-    Di mode WM, wallet yang benar-benar dipakai untuk sign/send adalah keystore
-    Foundry lewat wm_bridge — bukan baris di tabel `wallets` (itu burner vault
-    aa). Tanpa cabang ini, `aa wallet list`/`balance` melaporkan saldo burner
-    sementara tanda tangan keluar dari Executor1: operator membaca angka yang
-    salah. Label yang dikembalikan tetap label WM supaya bridge menerimanya.
+    In WM mode the wallet actually used for sign/send is the Foundry keystore
+    via wm_bridge — not a row in the `wallets` table (that is the aa vault
+    burner). Without this branch, `aa wallet list`/`balance` reported the burner balance
+    while signatures came from Executor1: the operator read the wrong
+    number. The returned label stays the WM label so the bridge accepts it.
     """
     if vault.wm_mode():
         try:
@@ -81,8 +81,8 @@ def resolve(identity_id: str, ref: str) -> dict:
             addr = wm_bridge.wm_address()
         except Exception as e:  # noqa: BLE001
             raise SystemExit(
-                f"mode WM aktif tapi wallet-management tidak bisa dibaca: {e}\n"
-                f"  cek: ./vendor/wallet-management/src/wallet list"
+                f"WM mode is active but wallet-management cannot be read: {e}\n"
+                f"  check: ./vendor/wallet-management/src/wallet list"
             ) from None
         return {"label": wm_bridge.WM_LABEL, "address": addr, "chain": "evm",
                 "kind": "wm", "identity_id": identity_id}

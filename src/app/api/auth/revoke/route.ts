@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { rotateEpoch } from "@/lib/authEpoch";
 
 /**
- * POST /api/auth/revoke — cabut SEMUA sesi cookie.
+ * POST /api/auth/revoke — revoke EVERY cookie session.
  *
- * Gate auth = proxy.ts (route ini tidak publik), jadi hanya pemegang cookie
- * sah / initData whitelist yang bisa memanggilnya. Efek: epoch baru ditulis,
- * setiap cookie `at_auth` lama jadi tidak sah. Browser yang memanggil ikut
- * ter-logout (cookie-nya dihapus di respons ini) — itu memang tujuannya.
+ * Auth gate = proxy.ts (this route is not public), so only holders of a valid
+ * cookie / whitelisted initData can call it. Effect: a new epoch is written,
+ * every old `at_auth` cookie becomes invalid. The calling browser is logged out
+ * too (its cookie is cleared in this response) — that is the point.
  */
 export async function POST() {
   const epoch = rotateEpoch();

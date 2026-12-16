@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Uji budget per template (RANCANGAN-budget-fleksibel-20261216.md §6).
+"""Per-template budget tests (RANCANGAN-budget-fleksibel-20261216.md §6).
 
-Offline: decimals() & RPC dipatch. Jalankan: <venv-agent>/bin/python agent/tests/test-budget.py
+Offline: decimals() & RPC are patched. Run: <venv-agent>/bin/python agent/tests/test-budget.py
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from aa.wallet import send as sender  # noqa: E402
 TOKEN = to_checksum_address("0x" + "44" * 20)
 TOKEN_B = to_checksum_address("0x" + "55" * 20)
 SPENDER = to_checksum_address("0x" + "66" * 20)
-CHAIN, LABEL, DEC = "sepolia", "executor1", 6      # token 6 desimal
+CHAIN, LABEL, DEC = "sepolia", "executor1", 6      # 6-decimal token
 UNIT = 10 ** DEC
 
 _fails: list[str] = []
@@ -79,7 +79,7 @@ def t_auto_within_baseline() -> None:
 
 def t_token_scope() -> None:
     budget.activate({"id": "q3", "budget": {"approve_max": "auto", "token": TOKEN}})
-    assert budget.verdict(TOKEN, 1, DEC)[0] == "gate"        # baseline q3 belum ada
+    assert budget.verdict(TOKEN, 1, DEC)[0] == "gate"        # q3 has no baseline yet
     v, why = budget.verdict(TOKEN_B, 1, DEC)
     assert v == "gate" and "berwenang" in why, (v, why)
 
@@ -104,7 +104,7 @@ def t_ttl() -> None:
 def t_precheck_gate_and_learn() -> None:
     _patch_decimals()
     budget.activate({"id": "q6", "budget": {"approve_max": "auto"}})
-    dec = {"kind": "approve", "amount": str(500_000), "target": SPENDER}   # 0.5 unit < cap chain 1
+    dec = {"kind": "approve", "amount": str(500_000), "target": SPENDER}   # 0.5 units < chain cap 1
     try:
         sender._precheck(CHAIN, "id1", LABEL, TOKEN, dec)
     except Gate:
@@ -117,7 +117,7 @@ def t_precheck_gate_and_learn() -> None:
                " VALUES(?,?,?,?,?,?,?)",
                ("budget", "test", json.dumps(payload), gates._hash({**payload, "_kind": "budget"}),
                 "x", "approved", db.now()))
-    sender._precheck(CHAIN, "id1", LABEL, TOKEN, dec)      # gate di-ACC → harus lolos + learn
+    sender._precheck(CHAIN, "id1", LABEL, TOKEN, dec)      # gate APPROVED → must pass + learn
     data = json.loads(budget.FILE.read_text())
     assert data["q6"][TOKEN.lower()]["amount"] == 0.5, data
     assert budget.verdict(TOKEN, 600_000, DEC)[0] == "auto", "baseline 0.5 harus mengizinkan 0.6"
@@ -126,20 +126,20 @@ def t_precheck_gate_and_learn() -> None:
 def t_activate_resets() -> None:
     budget.activate({"id": "a", "budget": {"approve_max": 1}})
     assert budget.active() is not None
-    budget.activate({"id": "b"})           # quest berikutnya tanpa budget
+    budget.activate({"id": "b"})           # next quest without a budget
     assert budget.active() is None, "run_daily: state harus reset per quest"
 
 
-case("§6.1 tanpa blok budget → perilaku lama", t_no_budget_block)
-case("§6.2 baseline kosong → gate", t_gate_when_no_baseline)
-case("§6.3 baseline 5 unit: 5/7 auto, 8 gate (+0600)", t_auto_within_baseline)
-case("§6.4 token di luar scope → gate", t_token_scope)
-case("§6.5 approve_max angka: 2 auto, 3 deny", t_explicit_cap)
-case("§6.6 baseline 40 hari → gate", t_ttl)
-case("§6.7 _precheck: gate lalu learn setelah ACC", t_precheck_gate_and_learn)
-case("§6.8 activate reset antar quest", t_activate_resets)
+case("§6.1 no budget block → old behavior", t_no_budget_block)
+case("§6.2 empty baseline → gate", t_gate_when_no_baseline)
+case("§6.3 baseline 5 units: 5/7 auto, 8 gate (+0600)", t_auto_within_baseline)
+case("§6.4 token out of scope → gate", t_token_scope)
+case("§6.5 numeric approve_max: 2 auto, 3 deny", t_explicit_cap)
+case("§6.6 40-day-old baseline → gate", t_ttl)
+case("§6.7 _precheck: gate then learn after ACC", t_precheck_gate_and_learn)
+case("§6.8 activate resets between quests", t_activate_resets)
 
 total = 8
-print(f"\n{total - len(_fails)}/{total} PASS" + (f" — gagal: {', '.join(_fails)}" if _fails else ""))
+print(f"\n{total - len(_fails)}/{total} PASS" + (f" — failed: {', '.join(_fails)}" if _fails else ""))
 shutil.rmtree(HOME, ignore_errors=True)
 sys.exit(1 if _fails else 0)
