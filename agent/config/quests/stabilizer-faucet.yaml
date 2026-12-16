@@ -1,0 +1,25 @@
+id: stabilizer-faucet
+name: Stabilizer faucet + swap
+url: https://app.stabilizer.finance/faucet
+platform: custom
+chain: sepolia
+cooldown_hours: 24
+# This faucet gates on a whitelist. A wallet that is not on it gets a DISABLED
+# "Not Whitelisted" button instead of "Claim All Tokens" — and the page has six
+# other strings containing "Claim", so clicking "Claim" finds one of those and
+# reports a win that never happened. Assert the claim button is actually enabled;
+# a gated wallet then fails loudly instead of faking a claim.
+verify:
+  selector: 'button:has-text("Claim All Tokens"):not([disabled])'
+  timeout: 10000
+step_timeout: 20000
+step_attempts: 2
+backoff: 3.0
+steps:
+- goto: '{{url}}'
+- dismiss: true
+- wallet:
+    connect: true
+- sleep_rand: [7, 10]
+- assert_text: Claim All Tokens
+- screenshot: stabilizer

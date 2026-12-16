@@ -1,0 +1,152 @@
+import fs from "fs";
+import path from "path";
+import Database from "better-sqlite3";
+import db from "@/lib/db";
+import { AA_STATE_DB } from "@/lib/aaHome";
+
+// Sumber "apa yang dipakai/diisi" untuk satu kartu Garapan.
+// Dua DB: tracker (exec_runs/exec_steps/proof) + airdrop-agent (identitas,
+// akun sosial, checkin, gas). Keduanya dibaca read-only, gagal baca = null
+// (halaman tetap render — pola fail-open yang sama dengan workspace).
+const AA_DB = AA_STATE_DB;
+
+export type EvidenceRun = {
+  id: string; at: string | null; status: string; verdict: string | null;
+  reason: string | null; steps: number; template: string | null;
+};
+export type EvidenceStep = {
+  seq: number; verb: string | null; label: string | null; ok: number | null; detail: string | null;
+  note?: string;
+};
+export type Evidence = {
+  identity: string;
+  socials: Array<{ platform: string; handle: string }>;
+  emails: string[];
+  evm: string | null;
+  runs: EvidenceRun[];
+  steps: EvidenceStep[];
+  checkins: Array<{ day: string; status: string }>;
+  gas: Array<{ chain: string; amount: string }>;
+  proof: { file: string | null; verdict: string | null; text: string | null } | null;
+};
+
+/** Baris step ditulis dua kali oleh tailer (parsial lalu final) — ambil yang ber-ok. */
+function dedupeSteps(rows: EvidenceStep[]): EvidenceStep[] {
+  const bySeq = new Map<number, EvidenceStep>();
+  for (const r of rows) {
+    const prev = bySeq.get(r.seq);
+    if (!prev || (prev.ok == null && r.ok != null)) bySeq.set(r.seq, r);
+  }
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** Ringkasan satu baris dari `detail`. Detail di DB sering TERPOTONG (81 char)
+ *  sehingga JSON.parse gagal — regex menambal alamat/nama file yang masih utuh. */
+function stepNote(detail: string | null): string {
+  if (!detail) return "";
+  try {
+    const j = JSON.parse(detail) as { address?: string; screenshot?: string };
+    if (j.address) return j.address;
+    if (j.screenshot) return String(j.screenshot).split("/").pop() ?? "";
+  } catch { /* terpotong — lanjut regex */ }
+  const addr = detail.match(/"(?:address)"\s*:\s*"(0x[0-9a-fA-F]{40})"/);
+  if (addr) return addr[1];
+  const shot = detail.match(/([A-Za-z0-9._-]+\.png)/);
+  return shot ? shot[1] : "";
+}
+
+export function projectEvidence(cardId: number | null): Evidence {
+  const runs = cardId
+    ? (db
+        .prepare(
+          "SELECT id, started_at AS at, status, verdict, reason, steps, template " +
+            "FROM exec_runs WHERE card_id=? ORDER BY started_at DESC LIMIT 5",
+        )
+        .all(cardId) as EvidenceRun[])
+    : [];
+  const last = runs[0];
+  const identity = last
+    ? (db.prepare("SELECT identity FROM exec_runs WHERE id=?").get(last.id) as { identity: string } | undefined)
+        ?.identity ?? "executor1"
+    : "executor1";
+
+  const steps = (
+    last
+      ? dedupeSteps(
+          db
+            .prepare("SELECT seq, verb, label, ok, detail FROM exec_steps WHERE run_id=? ORDER BY seq LIMIT 60")
+            .all(last.id) as EvidenceStep[],
+        )
+      : []
+  ).map((s) => ({ ...s, note: stepNote(s.detail) }));
+
+  // Alamat yang benar-benar dipakai = dari langkah `sign` (bukan burner DB aa).
+  let evm: string | null = null;
+  for (const s of [...steps].reverse()) {
+    if (s.verb !== "sign") continue;
+    if (s.note?.startsWith("0x")) { evm = s.note; break; }
+  }
+
+  // Kartu yang tak pernah `sign` (mis. form-only) → pakai alamat sign terakhir
+  // dari run mana pun; identitasnya satu, jadi tetap jujur (bukan tebakan).
+  if (!evm) {
+    const rows = db
+      .prepare("SELECT detail FROM exec_steps WHERE verb='sign' AND detail LIKE '%address%' ORDER BY id DESC LIMIT 40")
+      .all() as Array<{ detail: string }>;
+    for (const r of rows) {
+      const n = stepNote(r.detail);
+      if (n.startsWith("0x")) { evm = n; break; }
+    }
+  }
+  let proof: Evidence["proof"] = null;
+  try {
+    const row = db.prepare("SELECT proof_json FROM opportunities WHERE id=?").get(cardId ?? -1) as
+      | { proof_json: string | null }
+      | undefined;
+    const pj = JSON.parse(row?.proof_json ?? "null") as Record<string, unknown> | null;
+    if (pj) {
+      proof = {
+        file: (pj.proof_file as string) ?? null,
+        verdict: (pj.verdict as string) ?? null,
+        text: (pj.text_proof as string) ?? null,
+      };
+    }
+  } catch { /* bukti rusak = nol */ }
+
+  const out: Evidence = { identity, socials: [], emails: [], evm, runs, steps, checkins: [], gas: [], proof };
+  if (!fs.existsSync(AA_DB)) return out;
+
+  let aa: Database.Database | null = null;
+  try {
+    aa = new Database(AA_DB, { readonly: true, fileMustExist: true });
+    const idRow = aa.prepare("SELECT id FROM identities WHERE label=?").get(identity) as
+      | { id: string }
+      | undefined;
+    if (idRow) {
+      out.socials = aa
+        .prepare("SELECT platform, handle FROM socials WHERE identity_id=? AND status='active' ORDER BY platform")
+        .all(idRow.id) as Array<{ platform: string; handle: string }>;
+      out.emails = (
+        aa.prepare("SELECT address FROM emails WHERE identity_id=? AND status='active'").all(idRow.id) as Array<{ address: string }>
+      ).map((r) => r.address);
+    }
+    if (last?.template) {
+      out.checkins = aa
+        .prepare("SELECT day, status FROM checkins WHERE project=? ORDER BY day DESC LIMIT 8")
+        .all(last.template) as Array<{ day: string; status: string }>;
+    }
+    // Gas = milik IDENTITAS (tabel spend nol kolom project) — ditampilkan sebagai
+    // konteks 30 hari, bukan atribusi per kartu. Baris token (wallet = `label#0xtoken`,
+    // satuan token mentah) WAJIB dikecualikan: tanpa filter ini angka gas tercampur
+    // satuan token dan tampil salah.
+    out.gas = (
+      aa.prepare("SELECT chain, SUM(CAST(wei AS REAL)) AS w FROM spend WHERE day >= date('now','-30 day') AND wallet NOT LIKE '%#%' GROUP BY chain")
+        .all() as Array<{ chain: string; w: number }>
+    ).map((r) => ({ chain: r.chain, amount: (r.w / 1e18).toFixed(5) }));
+  } catch {
+    /* DB aa tidak ada / terkunci → bagian identitas kosong, sisanya tetap */
+  } finally {
+    try { aa?.close(); } catch { /* sudah tertutup */ }
+  }
+  return out;
+}

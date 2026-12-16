@@ -1,0 +1,68 @@
+name: gate-exec
+
+# Bukti 44/44 sebelumnya hanya ada di satu host. Job ini menjalankannya di runner
+# bersih. Sengaja TIDAK jalan tiap commit: suite butuh ~15 menit (tiap case
+# menunggu proses hat-exec sungguhan), jadi biayanya dibatasi ke main + manual.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "src/lib/db.ts"
+      - "agent/aa/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ci.yml"
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # Suite menyalin data/airdrop.db sebagai basis kasus uji. Di runner kosong
+      # file itu belum ada, jadi server dinyalakan sekali agar modul db.ts
+      # membuat skema, lalu dimatikan.
+      - name: buat DB dari server pertama
+        run: |
+          npm start -- -p 3199 &
+          ok=0
+          for i in $(seq 40); do
+            if curl -sf -m 2 http://127.0.0.1:3199/api/health >/dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          pkill -f "next start -p 3199" || true
+          [ "$ok" = "1" ] || { echo "server tidak pernah siap"; exit 1; }
+          [ -s data/airdrop.db ] || { echo "data/airdrop.db tidak terbentuk"; exit 1; }
+          sqlite3 data/airdrop.db ".tables" || true
+
+      # Suite membuat screenshot bukti palsu lewat PIL (sama seperti eksekutor
+      # asli saat menilai proof). Tanpa ini suite berhenti di pemeriksaan awal.
+      - name: deps sistem
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil sqlite3
+
+      - name: gate lokasi home agent (statis)
+        run: bash scripts/audit-aa-home.sh
+
+      # A1: kalau route kembali membaca ~/.airdrop-agent, instalasi bersih akan
+      # menampilkan isi home host lain. Cek perilaku = satu-satunya yang menangkapnya.
+      - name: gate lokasi home agent (perilaku HTTP)
+        run: |
+          echo "APP_PIN=ci-pin" > .env.local
+          bash scripts/test-aa-home-http.sh
+
+      - name: suite gate eksekutor
+        run: HAT_LESSON=0 python3 scripts/test-exec-suite.py -v

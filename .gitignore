@@ -1,0 +1,24 @@
+node_modules/
+.next/
+data/*.db*
+data/backups/
+data/*.db-*
+data/aa-home/
+data/tg-session.enc
+data/logs/
+data/jobs/
+data/cron/
+data/auth-epoch
+data/finalize-queue.jsonl
+.env.local
+tsconfig.tsbuildinfo
+backups/
+__pycache__/
+*.pyc
+*.bak-20*
+
+# agent (Python) — dibuat runtime oleh agent/install.sh
+agent/.venv/
+agent/.venv-cf/
+agent/*.egg-info/
+agent/data/

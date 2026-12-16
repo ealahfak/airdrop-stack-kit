@@ -1,0 +1,25 @@
+id: ammora-checkin
+name: Ammora Season 2 daily check-in
+url: https://ammora.org/waitlist
+platform: custom
+chain: sepolia
+cooldown_hours: 24
+daily: true
+# The mission list only gets data-status AFTER the wallet connects — before that
+# the DOM carries no state at all, so a text-only check reads page furniture
+# ("Hide completed" filter) and calls it a win. Point at the row itself.
+verify:
+  selector: 'article.s2-mission-row[data-status="completed"]:has-text("Check in")'
+  timeout: 12000
+step_timeout: 20000
+step_attempts: 3
+backoff: 3.0
+steps:
+- goto: '{{url}}'
+- dismiss: true
+- wallet:
+    connect: true
+- sleep_rand: [6, 9]
+- click: Check in
+- sleep_rand: [4, 7]
+- screenshot: ammora

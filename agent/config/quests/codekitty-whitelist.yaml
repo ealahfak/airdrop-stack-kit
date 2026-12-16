@@ -1,0 +1,14 @@
+id: codekitty-whitelist
+name: Code Kitty whitelist
+url: https://codekitty.xyz/
+platform: custom
+steps:
+- goto: '{{url}}'
+# 'Tap to continue' = intro terminal, hanya muncul saat kunjungan pertama.
+# Pola yang sama dengan cookie banner sekali-muncul: click biasa bikin quest
+# gagal di run berikutnya padahal quest-nya sehat.
+- click_optional: Tap to continue
+- wallet:
+    connect: true
+- manual: finish the terminal intro and mint/whitelist
+- screenshot: codekitty
