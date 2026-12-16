@@ -34,8 +34,8 @@ CREATE TABLE IF NOT EXISTS messages (
   reactions INTEGER DEFAULT 0, replies INTEGER DEFAULT 0,
   UNIQUE(chat, msg_id)
 );
--- P3 screener (9 Des): jejak reject yang bisa diaudit. rescued=1 kalau lapisan
--- LLM penyelamat mengubahnya jadi kartu.
+-- P3 screener (9 Dec): an auditable reject trail. rescued=1 when the layer
+-- the rescue LLM turns it into a card.
 CREATE TABLE IF NOT EXISTS screen_rejects (
   chat TEXT NOT NULL,
   msg_id INTEGER NOT NULL,
@@ -91,8 +91,8 @@ CREATE TABLE IF NOT EXISTS exec_events (
   card TEXT,
   detail TEXT
 );
--- F5b: run eksekutor + langkahnya. Dulu dua tabel ini hanya ada di DB hasil
--- migrasi manual, bukan di skema → instalasi baru crash "no such table: exec_runs".
+-- F5b: executor runs and their steps. These two tables used to exist only in a DB built by
+-- manual migration, not in the schema, so a fresh install crashed with "no such table: exec_runs".
 CREATE TABLE IF NOT EXISTS exec_runs (
   id TEXT PRIMARY KEY,
   card_id INTEGER,
@@ -118,8 +118,8 @@ CREATE TABLE IF NOT EXISTS exec_steps (
 );
 CREATE INDEX IF NOT EXISTS idx_steps_run ON exec_steps(run_id, seq);
 -- Dipakai scripts/hat-screen-llm.py (penyelamat LLM lapis 2). Script bikin sendiri
--- saat jalan; dideklarasikan di sini supaya skema DB baru identik dengan DB live
--- dan query mana pun yang menyentuhnya tidak kena "no such table".
+-- at run time; declared here so a new DB schema matches the live DB
+-- and any query touching it never hits "no such table".
 CREATE TABLE IF NOT EXISTS screen_llm_judged (
   chat TEXT NOT NULL,
   msg_id INTEGER NOT NULL,
@@ -155,9 +155,9 @@ CREATE TABLE IF NOT EXISTS cron_events (
 );
 CREATE INDEX IF NOT EXISTS idx_cron_events_proj ON cron_events(project_id, created_at);
 
--- F2 (7 Des): jembatan kartu tracker ↔ quest aa (auto pilot). Tabel BARU bukan
--- kolom (pola F0/F1: ALTER kolom panas = duplikat kolom & template SQL harus
--- dihitung ulang). UNIQUE(aa_quest_id) mencegah re-run sinkron menduplikasi.
+-- F2 (7 Dec): bridge between tracker cards and aa quests (autopilot). A NEW table, not a
+-- column (F0/F1 pattern: ALTER on a hot column duplicates it and every SQL template must be
+-- recounted). UNIQUE(aa_quest_id) stops a sync re-run from duplicating rows.
 CREATE TABLE IF NOT EXISTS aa_sync (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   aa_quest_id TEXT NOT NULL UNIQUE,
@@ -167,9 +167,9 @@ CREATE TABLE IF NOT EXISTS aa_sync (
   updated_at TEXT NOT NULL
 );
 
--- Opsi D poin 2: enrichment project (riset LLM ala kartu Peluang — additive).
--- Kolom di-migrate MANUAL ke DB live (ALTER eksplisit); blok ini untuk DB BARU.
--- SQLite nggak punya ADD COLUMN IF NOT EXISTS — guard manual via pragma di JS.
+-- Option D, point 2: project enrichment (LLM research like an Opportunities card — additive).
+-- Columns are migrated MANUALLY into the live DB (explicit ALTER); this block is for a NEW DB.
+-- SQLite has no ADD COLUMN IF NOT EXISTS — guarded manually through a pragma in JS.
 `);
 
 // projects.enrichment column (option D) — additive, manual guard (SQLite has no IF NOT EXISTS for columns)
