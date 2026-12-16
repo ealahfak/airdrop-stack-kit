@@ -81,6 +81,30 @@ jobs:
           [ "$rc" != "0" ] || { echo "FAILED: --check accepted an example secret"; exit 1; }
           echo "$out" | grep -q "APP_PIN is still the example" || { echo "FAILED: the APP_PIN line never appeared"; exit 1; }
 
+  # Full installer on a clean runner. Catches heredoc/quoting regressions that
+  # `bash -n` cannot see: setup.sh once ran `npm start` from an unquoted heredoc
+  # and hung forever.
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: run the installer to completion
+        run: timeout 1200 ./setup.sh
+
+      - name: installer must finish clean
+        run: ./setup.sh --check
+
   suite:
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -153,7 +153,9 @@ print("  ✓ " + f"{len(env)} HAT_* vars written/updated in .env.local")
 PY
 
 say "done"
-cat <<MSG
+# Quoted heredoc: the block contains backticks (`npm start`) — unquoted, bash would
+# run them as command substitution and hang the installer on a real npm server.
+cat <<'MSG'
 Run:
   npm start -- -p 3112           # tracker on :3112 (bare `npm start` uses :3000)
   agent/.venv/bin/aa doctor      # check the agent
