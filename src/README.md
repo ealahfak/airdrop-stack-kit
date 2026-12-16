@@ -1,3 +1,3 @@
 # src
 
-Kode utama project.
+Main project source.

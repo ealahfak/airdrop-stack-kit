@@ -17,17 +17,17 @@ Telegram (channel / grup)
         │  pesan + link
         ▼
 ┌──────────────────────────── tracker (Next.js, :3000) ────────────────────────────┐
-│  hat-poll.sh ─► /api/cron/poll ─► screen.ts (heuristik, tanpa LLM)               │
-│                                        │ lolos                                │
+│  hat-poll.sh ─► /api/cron/poll ─► screen.ts (heuristics, no LLM)                 │
+│                                        │ passed                               │
 │                                        ▼                                      │
 │                                  opportunities (status=new)                     │
-│  hat-research / hat-probe / hat-enrich ─► riset, probe form, enrich             │
+│  hat-research / hat-probe / hat-enrich ─► research, form probe, enrich          │
 │                                        │                                      │
-│  kartu digarap (UI) ─► project + workspace + template YAML (lewat builder LLM)   │
+│  card worked (UI) ─► project + workspace + template YAML (via LLM builder)       │
 │                                        │                                      │
-│  🧪 Validasi (hat-validate.py) ─► verdict ready | needs_operator | blocked      │
+│  🧪 Validate (hat-validate.py) ─► verdict ready | needs_operator | blocked      │
 │                                        │ ready                                │
-│  🚀 masuk antrean (status=acc) ─► hat-exec-gated.sh ─► hat-exec.py              │
+│  🚀 queued (status=acc) ─► hat-exec-gated.sh ─► hat-exec.py                     │
 └────────────────────────────────────────┼────────────────────────────────────────┘
                                          │  $HAT_AA_BIN quest run <id> --identity <label>
                                          ▼
@@ -37,7 +37,7 @@ Telegram (channel / grup)
 │                                ├─► wm_bridge.py        (wallet: WM | vault aa)   │
 │                                ├─► browser/captcha.py  (Turnstile/hCaptcha)      │
 │                                └─► steps/*.py          (custom step)             │
-│  hasil: verdict + screenshot bukti ─► tracker: exec_runs / exec_steps            │
+│  output: verdict + proof screenshot ─► tracker: exec_runs / exec_steps           │
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 

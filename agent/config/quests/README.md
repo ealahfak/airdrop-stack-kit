@@ -1,43 +1,42 @@
 # Example quests
 
-20 template YAML, disalin dari paket `aa` — contoh **format** dan contoh alur per situs.
-Tidak ada identitas, wallet, email, atau handle di dalamnya: semua nilai pribadi masuk lewat
-placeholder (`{{wallet}}`, `{{email}}`, `{{url}}`) yang diisi saat run.
+Twenty YAML templates copied from the `aa` package: one **format** example and one flow example
+per site. None of them carry an identity, wallet, email or handle — every personal value is a
+placeholder (`{{wallet}}`, `{{email}}`, `{{url}}`) filled in at run time.
 
-Semua lolos `aa quest validate` (schema + policy) saat paket ini disusun. Yang tidak bisa
-dijamin: **halaman situs berubah**. Sebelum dipakai:
+All of them passed `aa quest validate` (schema + policy) when the package was assembled. What
+that does not guarantee: **the site changes**. Before using one:
 
 ```bash
 aa quest import config/quests/dow-points.yaml
-aa quest probe https://app.dowprotocol.com/points --identity <id>   # baca halaman dulu
+aa quest probe https://app.dowprotocol.com/points --identity <id>   # read the page first
 aa quest validate dow-points
 aa quest run dow-points --identity <id> --dry
 ```
 
-Sebagian besar berhenti di langkah `manual` dengan sengaja (jawab kuis, tanda tangan,
-jumlah deposit, URL post X). Itu batas jujur antara otomatisasi dan keputusan operator.
-Kalau elemen di halaman sudah berubah, perbaiki selectornya — atau buat ulang dengan
-`aa quest new <id> <url> --gen`.
+Most stop at a `manual` step on purpose (answer the quiz, sign, deposit amount, X post URL).
+That is the honest boundary between automation and an operator decision. When the page elements
+move, fix the selector — or rebuild it with `aa quest new <id> <url> --gen`.
 
-| file | alur | berhenti di |
+| file | flow | stops at |
 |---|---|---|
-| dow-points | connect + quiz | jawaban kuis |
-| ammora-checkin | connect + daily | verifikasi X / check-in |
+| dow-points | connect + quiz | quiz answer |
+| ammora-checkin | connect + daily | X verification / check-in |
 | vapi-earn | earn wall | sign-in |
-| qyro-manifest | connect + manifest | tugas manifest |
-| syqora-register | form + create | konfirmasi email |
-| bullshot-gem | connect + mining | mulai mining |
-| dogeos-heist | tutorial | tugas heist |
-| kiedex-login | form + sign-in | Turnstile / kode |
-| nilly-faucet | connect + faucet | tab faucet |
+| qyro-manifest | connect + manifest | manifest tasks |
+| syqora-register | form + create | email confirmation |
+| bullshot-gem | connect + mining | start mining |
+| dogeos-heist | tutorial | heist tasks |
+| kiedex-login | form + sign-in | Turnstile / code |
+| nilly-faucet | connect + faucet | faucet tab |
 | stabilizer-faucet | faucet | claim + swap |
-| flint-perps | connect + perps | buka/tutup posisi |
-| whisk-swap | connect + amount | konfirmasi swap |
-| polyester-trade | connect + trade | pasang trade |
-| tzer0-mission | halaman berat | jalankan misi |
-| folester-play | connect + play | main satu ronde |
+| flint-perps | connect + perps | open/close position |
+| whisk-swap | connect + amount | swap confirmation |
+| polyester-trade | connect + trade | place trade |
+| tzer0-mission | heavy page | run the mission |
+| folester-play | connect + play | play one round |
 | oripa-raffle | email entry | submit |
 | codekitty-whitelist | terminal boot | intro + mint |
-| zkunnamed-apply | apply form | isi + kirim |
-| galxe-daily | galxe quest | verifikasi |
-| discord-role | discord role | login + grind manual |
+| zkunnamed-apply | apply form | fill + submit |
+| galxe-daily | galxe quest | verification |
+| discord-role | discord role | login + manual grind |

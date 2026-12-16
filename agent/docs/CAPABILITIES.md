@@ -15,7 +15,7 @@ Requirement → command → honest limit. Everything below exists in this build.
 | 9 | Daily points quests | `aa daily plan/run`, cooldowns + check-in ledger | idempotent per day |
 | + | Cloudflare that holds | `aa cf assist/status/clear`, cache + provider + FlareSolverr | IP-bound; proxy change invalidates |
 | + | Logins that survive | one profile, `aa session warm/save/restore`, pre-flight park | single writer per identity |
-| + | Quest DSL + 20 contoh | `config/quests/*.yaml`, `aa quest probe/validate/new`, [QUESTS](QUESTS.md) | contoh bisa lapuk; probe dulu |
+| + | Quest DSL + 20 examples | `config/quests/*.yaml`, `aa quest probe/validate/new`, [QUESTS](QUESTS.md) | examples go stale; probe first |
 | + | Guard, vault, MCP, services | modes, gates, KILL, MCP, systemd/launchd | — |
 
 ## What "auto" means

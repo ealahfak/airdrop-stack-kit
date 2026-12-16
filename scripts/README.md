@@ -1,3 +1,3 @@
 # scripts
 
-Runner one-shot. Tiap script harus idempoten + punya `--help`.
+One-shot runners. Every script must be idempotent and expose `--help`.

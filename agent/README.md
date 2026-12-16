@@ -157,9 +157,9 @@ Installing the agent on its own (from this folder):
 ```bash
 cd agent
 ./install.sh                # venv, deps, chromium
-# ./install.sh --full       # + Foundry untuk deploy kontrak
+# ./install.sh --full       # + Foundry for contract deploys
 # ./install.sh --no-browser
-./install.sh --service=systemd   # atau =launchd
+./install.sh --service=systemd   # or =launchd
 aa init && aa doctor
 ```
 

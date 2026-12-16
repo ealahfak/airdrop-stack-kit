@@ -33,8 +33,8 @@ so a manual `aa quest run`, the approve CLI and the browser path all use the sam
 ```yaml
 id: some-defi-quest
 budget:
-  token: "0x..."        # opsional; kosong = semua token yang disentuh template
-  approve_max: auto     # auto | <angka unit penuh>   (default: auto)
+  token: "0x..."        # optional; empty = every token the template touches
+  approve_max: auto     # auto | <whole token units>   (default: auto)
 ```
 
 - No `budget:` block → today's behaviour (chain cap), zero change for every existing template.
