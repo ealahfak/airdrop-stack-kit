@@ -606,9 +606,14 @@ identitas/wallet — semua lewat placeholder). Contoh bisa lapuk kalau situsnya 
 sebelum run. Template baru: `aa quest probe <url>` lalu `aa quest new <id> <url> --gen`.
 
 Kunci yang diterima (`KNOWN_KEYS`): `id` `name` `url` `chain` `platform` `project` `score`
-`tags` `notes` `engine` `gate` `verify` `steps` `done_markers` `blocked_markers` `daily`
+`tags` `notes` `engine` `budget` `gate` `verify` `steps` `done_markers` `blocked_markers` `daily`
 `cooldown_hours` `max_fail` `backoff` `step_timeout` `step_attempts` `allow_llm_retry`
 `no_screenshot`. Identity **tidak** ditulis di template — dipilih saat `aa quest run --identity`.
+
+`budget:` (opsional) = cap ERC20 per kartu: `{approve_max: auto}` → baseline dipelajari dari
+run pertama yang di-ACC operator (auto sampai 1.5×, TTL 30 hari); `{approve_max: 2}` → batas
+tetap 2 unit; `{token: "0x…"}` → template hanya berwenang untuk token itu. Cap chain di
+`policy.yaml` tetap plafon dan tidak bisa dilewati template.
 
 ```yaml
 id: contoh-quest

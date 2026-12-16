@@ -12,7 +12,7 @@ from pathlib import Path
 from eth_abi import decode as abi_decode
 from eth_utils import to_checksum_address
 
-from .. import chains, config, db, gates, guard, policy, vault
+from .. import budget, chains, config, db, gates, guard, policy, vault
 from ..jsonio import Denied
 from ..log import get_logger
 
@@ -95,7 +95,22 @@ def _precheck(chain: str, identity_id: str, label: str, to: str | None, dec: dic
                       {"chain": chain, "identity": identity_id, "label": label, "to": to,
                        "operator": dec.get("operator")})
     if dec["kind"] in TOKEN_KINDS and dec.get("amount") and to:
-        policy.check_token_amount(chain, to, int(dec["amount"]), label)
+        amount = int(dec["amount"])
+        # Plafon hard dulu: budget template tidak boleh melebihi cap chain.
+        policy.check_token_amount(chain, to, amount, label)
+        st = budget.active()
+        if st:
+            # decimals sudah dibaca check_token_amount di atas (cache per proses).
+            tag = policy.token_decimals(chain, to)
+            v, why = budget.verdict(to, amount, tag)
+            if v == "deny":
+                raise Denied(f"budget template {st['id']}: {why}")
+            if v == "gate":
+                payload = {"chain": chain, "identity": identity_id, "label": label, "to": to,
+                           "amount": str(amount), "template": st["id"]}
+                gates.require("budget", f"Budget template {st['id']}: {why}\n"
+                                        f"{dec['kind']} {amount / 10 ** tag:g} → {to}", payload)
+                budget.learn(to, amount, tag)  # hanya sampai di sini kalau gate sudah di-ACC
 
 
 def _record_token_spend(chain: str, label: str, to: str | None, dec: dict) -> None:

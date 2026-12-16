@@ -14,6 +14,7 @@ import random
 import requests
 
 from .. import config, db, gates, guard, policy
+from .. import budget
 from ..browser import flows
 from ..browser.engine import Browser
 from ..jsonio import Denied, Gate
@@ -718,6 +719,9 @@ async def run(q: dict, identity_id: str, *, dry: bool = False, headless: bool = 
     pr = progress.Progress(progress.key(run_id, q["id"]))
     pr.begin(quest=q["id"], identity=identity_id, total=len(q["steps"]))
     db.event("quest", f"start {q['id']}", identity_id)
+    # Budget per kartu: tanpa blok `budget:` → activate() mematikan state (perilaku lama).
+    # Satu proses bisa menjalankan banyak quest (run_daily), jadi reset di tiap run.
+    budget.activate(q)
 
     try:
         if q.get("gate") or (policy.mode() == "safe" and q.get("platform") in adapters.GATED):

@@ -1,10 +1,10 @@
 # RANCANGAN — Budget fleksibel per template (16 Des 2026)
 
-Status: **rancangan, belum dieksekusi — menunggu ACC.** Objek: `ealahfak/airdrop-stack-kit`,
-sesudah P0 (`RANCANGAN-P0-AUDIT-20261216.md` §7, commit `21a4894`).
+Status: **DIEKSEKUSI 16 Des 2026** — modul `aa/budget.py` + hook + 8 uji (§10). Objek:
+`ealahfak/airdrop-stack-kit`, sesudah P0 (`RANCANGAN-P0-AUDIT-20261216.md` §7, commit `21a4894`).
 
-Tertunda & tidak dikerjakan oleh dokumen ini (perintah operator 16 Des: "simpan dahulu"):
-push kit ke GitHub, dan porting #1 + #4 ke instance hidup `/root/projects/airdrop-agent`.
+Push kit: **SUDAH** (commit `1d624e2` di `main`, CI `gate-exec` hijau). Masih tertunda:
+porting #1 + #4 + modul budget ini ke instance hidup `/root/projects/airdrop-agent`.
 
 Tujuan: **eksekutor menyesuaikan sendiri nominal approve/transfer per kartu** — operator tidak
 mengisi angka tiap kali — tanpa membuat cap jadi formalitas.
@@ -35,13 +35,12 @@ id: some-defi-quest
 budget:
   token: "0x..."        # opsional; kosong = semua token yang disentuh template
   approve_max: auto     # auto | <angka unit penuh>   (default: auto)
-  daily_max: auto       # auto | <angka unit penuh>
-  native_max: null      # null = pakai cap chain; angka = memperketat check_value
 ```
 
 - Tanpa blok `budget:` → perilaku hari ini (cap chain), nol perubahan untuk semua template lama.
 - `dsl.py`: `"budget"` masuk `KNOWN_KEYS` + validasi tipe (dict; kunci hanya
-  `token|approve_max|daily_max|native_max`; angka ≥ 0 atau string `auto`).
+  `token|approve_max`; angka ≥ 0 atau string `auto`). `daily_max`/`native_max` sengaja
+  TIDAK ada: kunci yang diterima tapi diabaikan = persis kelas bug yang dicegah validator.
 
 ## 3. Aturan keputusan (satu tabel, tidak ada cabang lain)
 
@@ -125,3 +124,26 @@ Suite baru `agent/tests/test-budget.py` (assert-based, offline; `decimals()` dip
 - Integrasi UI tracker (tombol/panel) — cukup dikelola dari YAML + gate; UI menyusul kalau
   terbukti dipakai.
 - Perubahan pada cap Solana (belum ada cap token di sana; di luar lingkup P0).
+
+---
+
+## 10. HASIL EKSEKUSI (16 Des 2026)
+
+| Bagian | Realisasi |
+|---|---|
+| `agent/aa/budget.py` (baru) | 116 baris: `activate/clear/active`, `verdict()`, `learn()`, JSON baseline `data/template_budget.json` (0600, tmp+rename), TTL 30 hari, faktor 1.5 |
+| `dsl.py` | `budget` masuk `KNOWN_KEYS`; validasi: dict, `token` harus 0x+40 hex, `approve_max` = `auto` atau angka ≥ 0, kunci lain ditolak |
+| `wallet/send.py` `_precheck` | cap chain **dulu** (`check_token_amount`), lalu `budget.verdict()`: `deny` → `Denied`, `gate` → `gates.require("budget", …)` lalu `budget.learn()` hanya setelah gate di-ACC |
+| `quest/runner.py` `run()` | `budget.activate(q)` sebelum browser dibuat — reset tiap quest (aman untuk `run_daily`) |
+
+Bukti:
+- `agent/tests/test-budget.py` → **8/8 PASS** (termasuk: tanpa blok = perilaku lama & nol file
+  baseline; baseline baru lahir setelah ACC; 1.5× batas; TTL 40 hari → gate; `token` scope;
+  `approve_max` angka menolak 3 unit; baseline file 0600; `activate` reset antar quest).
+- `agent/tests/test-p0-gate.py` → **9/9 PASS** (tidak ada regresi P0).
+- `dsl.validate` untuk 20 template contoh → 0 error; `budget` valid/invalid diuji lima kasus.
+- `test-exec-suite.py` → 44/44 · `tsc -p tsconfig.json --noEmit` → 0 error ·
+  `scripts/audit-aa-home.sh` → `aa-home OK`.
+
+Yang TIDAK dibuat sesuai §9: `daily_max`/`native_max` (kunci diterima-tapi-diabaikan = kelas bug
+yang justru dicegah validator), auto-raise dari permintaan halaman, UI tracker, dan cap Solana.

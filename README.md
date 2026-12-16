@@ -180,6 +180,12 @@ browser (`AA_BROWSER_ENGINE`, `BROWSER_HEADLESS`, `BROWSER_PROXY`), captcha
 (butuh `AA_GATE_OFF_ENABLE=1`). `mati` **tidak** melewatkan aksi mainnet — mainnet selalu
 gate, dan tiap gate yang dilewati dicatat sebagai event `gate_scope`.
 
+Budget per kartu (opsional, di template quest): `budget: {approve_max: auto}` membuat cap
+ERC20 mengikuti template — baseline dipelajari dari run pertama yang di-ACC operator, lalu
+auto sampai 1.5× baseline (TTL 30 hari). Cap chain `max_tx_token`/`max_daily_token` tetap
+plafon. `approve_max: <angka>` memperketat tanpa baseline. Detail:
+`RANCANGAN-budget-fleksibel-20261216.md`.
+
 Perubahan perilaku (audit 16 Des): `approve` tanpa amount (max uint256) ditolak — kecuali
 `AA_ALLOW_UNLIMITED_APPROVAL=1`; `setApprovalForAll` butuh `AA_ALLOW_OPERATOR_APPROVAL=1`
 **dan** gate; ERC20 approve/transfer dibatasi `max_tx_token`/`max_daily_token` di

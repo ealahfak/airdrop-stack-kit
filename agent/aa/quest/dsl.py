@@ -71,6 +71,8 @@ KNOWN_KEYS = REQUIRED | {
     "allow_llm_retry",
     # engine browser per quest: "camoufox" (Firefox stealth, tanpa ekstensi wallet)
     "engine",
+    # budget per kartu (RANCANGAN-budget-fleksibel): cap token yang menyesuaikan template
+    "budget",
     # halaman yang compositor-nya pegged → screenshot final selalu timeout
     # (CITIZENS 9 Des). Skip ad.after screenshot; bukti = verify + proof_mode=text.
     "no_screenshot",
@@ -117,6 +119,21 @@ def validate(q: dict) -> list[str]:
             errs.append(f"{key} must be a list of strings")
     if q.get("max_fail") is not None and not isinstance(q["max_fail"], int):
         errs.append("max_fail must be an integer")
+    if q.get("budget") is not None:
+        b = q["budget"]
+        if not isinstance(b, dict):
+            errs.append("budget must be a mapping")
+        else:
+            unknown_b = set(b) - {"token", "approve_max"}
+            if unknown_b:
+                errs.append(f"budget: unknown keys {sorted(unknown_b)}")
+            tok = b.get("token")
+            if tok is not None and not (isinstance(tok, str) and tok.startswith("0x") and len(tok) == 42):
+                errs.append("budget.token must be a 0x address")
+            am = b.get("approve_max", "auto")
+            if not (str(am).lower() == "auto"
+                    or (isinstance(am, (int, float)) and not isinstance(am, bool) and am >= 0)):
+                errs.append("budget.approve_max must be 'auto' or a number ≥ 0")
     unknown = set(q) - KNOWN_KEYS - {"_status", "_runs"}
     if unknown:
         errs.append(f"unknown keys: {sorted(unknown)}")
