@@ -179,7 +179,7 @@ Three values matter if gate codes should travel through Telegram:
 
 The rest is optional and grouped: wallet (`AA_WALLET_MODE`, `VAULT_PASSWORD`), browser
 (`AA_BROWSER_ENGINE`, `BROWSER_HEADLESS`, `BROWSER_PROXY`), captcha (`CAPTCHA_PROVIDER`,
-`CAPTCHA_API_KEY`), social/email (`IMAP_*`, `X_BEARER_TOKEN`, `TG_API_*`), RPC
+`CAPTCHA_API_KEY` — bring your own key, none ships with the kit), social/email (`IMAP_*`, `X_BEARER_TOKEN`, `TG_API_*`), RPC
 (`RPC_SEPOLIA`, `RPC_BASE_SEPOLIA`, …). The full list sits in `agent/config/env.example`.
 
 `AA_GATE_SCOPE` = `mainnet` (default: gate only mainnet actions) · `semua` · `mati` (needs

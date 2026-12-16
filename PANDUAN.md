@@ -136,10 +136,9 @@ Grouped; everything is optional except the first three.
 
 | Variable | Purpose |
 |---|---|
-| `CAPTCHA_PROVIDER` | `boterdrop` \| `cfsolve` \| `2captcha` \| `anticaptcha` \| `sctg` (boterdrop/cfsolve are local solvers and need no key) |
+| `CAPTCHA_PROVIDER` | `2captcha` \| `anticaptcha` \| `sctg` — bring your own key; leave empty and captcha cards park |
 | `CAPTCHA_API_KEY` | provider key (only the paid solvers need one) |
 | `CAPTCHA_BASE_URL` / `CAPTCHA_BASE_2CAP` | override the solver endpoint |
-| `CFSOLVE_URL` | request-based Turnstile solver (:8001) |
 | `CAPTCHA_ALLOW_HCAPTCHA` | allow hCaptcha (default: refuse when the solver can't handle images) |
 
 **Social & email**
@@ -517,14 +516,19 @@ fails at launch — deliberately (the profile is shared, logins must not collide
 
 ### 10.4 Captcha
 
+Captcha solving is **bring-your-own**. The kit ships no key and no solver.
+
 | Provider | Notes |
 |---|---|
-| `boterdrop` | local endpoint, supports Turnstile + hCaptcha when an image solver is available |
-| `cfsolve` | request-based Turnstile without a browser (:8001), **not** for hCaptcha |
-| `2captcha` / `capsolver` | paid |
+| `2captcha` | paid, needs `CAPTCHA_API_KEY` |
+| `anticaptcha` | paid, needs a key |
+| `sctg` | paid, Turnstile/reCAPTCHA only (refuses hCaptcha) |
 
-The real order: in-session solver first → provider → `cfsolve` fallback. An hCaptcha **image
-challenge** still can't be automated; the card parks at `needs_operator`.
+Any self-hosted solver that speaks the same HTTP shape can be plugged in through
+`CAPTCHA_BASE_URL`; that endpoint is your responsibility, not part of this kit.
+
+The order is: in-session attempt first, then your provider. An hCaptcha **image challenge**
+still cannot be automated, so the card parks at `needs_operator`.
 
 ### 10.5 Identity & profile
 
